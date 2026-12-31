@@ -139,3 +139,18 @@ header img{width:28px;height:28px}
 .copy-row button,.vault-tools button{padding:8px 10px;font-size:13px}
 .vault-tools .push{margin-left:0}
 }
+#workspace{margin-top:32px}
+#who,.app-grid label,.app-grid small,.event-line{overflow-wrap:anywhere}
+.app-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px;margin:18px 0}
+.app-grid img{width:38px}
+.app-grid .row{padding:16px}
+.app-grid .row div{min-width:0}
+.app-grid small{display:block}
+.event-line{border-bottom:1px solid var(--bz-line);padding:6px 0}
+.grant{padding:10px 0;border-top:1px solid var(--bz-line)}
+.grant label{cursor:pointer;color:var(--bz-text)}
+.grant input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--bz-accent)}
+.grant input:not([type=checkbox]){margin:10px 0 0}
+.grant .problem:not(:empty){display:block;margin-top:8px}
+#detail .app-grid button{width:auto}
+@media(max-width:700px){#switcher{margin:0}#who{order:6;flex-basis:100%}.listrow strong{overflow-wrap:anywhere}}

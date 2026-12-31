@@ -1,5 +1,6 @@
 """Loopback-only Bazaltix status panel. No Docker or shell access."""
 import asyncio
+import accounts
 import json
 import os
 import re
@@ -15,11 +16,12 @@ from urllib.parse import urlsplit
 import httpx
 import uvicorn
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -31,6 +33,7 @@ PASSWORD = os.getenv("ADMIN_PASSWORD","")
 states = {}
 sessions = {}
 attempts = deque()
+login_slots = asyncio.Semaphore(2)
 lock = asyncio.Lock()
 
 
@@ -241,7 +244,8 @@ async def lifespan(app):
     if len(PASSWORD)<16:
         raise RuntimeError("Run ./setup.sh or set ADMIN_PASSWORD (16+ characters)")
     DB.parent.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(DB)) as db:
+    with closing(sqlite3.connect(DB)) as db,db:
+        accounts.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS current(id TEXT PRIMARY KEY,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS history(at INTEGER,id TEXT,status TEXT,version TEXT,url TEXT);
@@ -267,12 +271,17 @@ app.mount("/static",StaticFiles(directory=ROOT/"static"))
 app.mount("/assets",StaticFiles(directory=ROOT/"assets"))
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid(req,exc):
+    return JSONResponse({"detail":"Проверьте значения полей и формат логина"},422)
+
+
 @app.middleware("http")
 async def protect(req,call_next):
     res=await call_next(req)
     res.headers["Cache-Control"]="no-store"
     res.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-    res.headers["Referrer-Policy"]="no-referrer"
+    res.headers["Referrer-Policy"]="strict-origin" if req.url.path=="/" else "no-referrer"
     return res
 
 
@@ -291,39 +300,88 @@ def manifest():
     return dict(id="hub",name="Bazaltix Hub",spec="1.0",version=VERSION,api=["hub.catalog.v1"],accepts=[],publishes=[])
 
 
-class Login(BaseModel):
-    password: str
-
-
 @app.post("/api/login")
-async def login(data:Login):
+async def login(data:accounts.Login):
     now=time.monotonic()
     while attempts and attempts[0]<now-60:
         attempts.popleft()
     if len(attempts)>=12:
         raise HTTPException(429)
-    if not secrets.compare_digest(data.password.encode(),PASSWORD.encode()):
-        attempts.append(now)
+    attempts.append(now)
+    async with login_slots:
+        identity=await asyncio.to_thread(accounts.authenticate,DB,data,PASSWORD)
+    if not identity:
         raise HTTPException(401)
+    if now in attempts:
+        attempts.remove(now)
     for k in list(sessions):
-        if sessions[k]<now:
+        if sessions[k][0]<now:
             del sessions[k]
     token=secrets.token_urlsafe(32)
-    sessions["Bearer "+token]=now+43200
+    sessions["Bearer "+token]=(now+43200,*identity)
     return dict(token=token)
 
 
-async def admin(request:Request):
+async def principal(request:Request):
     key=request.headers.get("authorization")
-    if sessions.get(key,0)<=time.monotonic():
+    entry=sessions.get(key)
+    if not entry or entry[0]<=time.monotonic():
         raise HTTPException(401)
-    return key
+    with closing(sqlite3.connect(DB)) as db:
+        # Owner authentication is independent of changes to the owner's app list.
+        revision=entry[2] if entry[1]!="admin" else db.execute(
+            "SELECT revision FROM members WHERE id='admin'").fetchone()[0]
+        return accounts.identity(db,entry[1],revision)
+
+
+async def admin(user=Depends(principal)):
+    if user["id"]!="admin":
+        raise HTTPException(403,"Только для владельца Hub")
+    return user["id"]
 
 
 @app.post("/api/logout")
-async def logout(key=Depends(admin)):
-    sessions.pop(key,None)
+async def logout(request:Request,user=Depends(principal)):
+    sessions.pop(request.headers["authorization"],None)
     return {}
+
+
+@app.get("/api/me")
+def me(user=Depends(principal)):
+    connected=[pid for pid in PORTS if accounts.key(pid) and target(pid)]
+    options=list(PORTS) if user["id"]=="admin" else list(user["grants"])
+    return dict(username=user["username"],owner=user["id"]=="admin",version=VERSION,
+                apps=[dict(id=pid,account=user["grants"].get(pid,""),ready=pid in connected)
+                      for pid in options],origin=accounts.origin())
+
+
+@app.post("/api/sso/{pid}")
+async def sso(pid:str,request:Request,user=Depends(principal)):
+    if pid not in PORTS:
+        raise HTTPException(404)
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    return accounts.ticket(DB,user,pid,target(pid))
+
+
+@app.get("/api/users")
+def users(key=Depends(admin)):
+    return accounts.directory(DB)
+
+
+@app.post("/api/users")
+def add_user(member:accounts.Member,key=Depends(admin)):
+    return accounts.save(DB,None,member,None)
+
+
+@app.put("/api/users/{uid}")
+def edit_user(uid:str,member:accounts.Member,revision:int=Query(ge=1,le=2147483647),key=Depends(admin)):
+    return accounts.save(DB,uid,member,revision)
+
+
+@app.delete("/api/users/{uid}")
+def delete_user(uid:str,revision:int=Query(ge=1,le=2147483647),key=Depends(admin)):
+    return accounts.remove(DB,uid,revision)
 
 
 @app.put("/api/links/{pair}")

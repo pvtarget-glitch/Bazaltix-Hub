@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bridge.py","agent.py","main.py","automation.py","vault.py","compatibility.py"):
+    for name in ("bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -96,7 +96,7 @@ def initialize():
             break
         except Exception:
             time.sleep(.15)
-    a.fill("input",env["ADMIN_PASSWORD"])
+    a.fill("input[name=password]",env["ADMIN_PASSWORD"])
     a.click("#login button")
     a.get_by_text("Агент подключён",exact=True).wait_for()
     def tab(text):

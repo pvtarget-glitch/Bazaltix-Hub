@@ -5,22 +5,25 @@
 <title>Bazaltix Hub</title>
 <link rel="icon" href="/assets/logo.svg">
 <link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/access.js"></script>
 <script defer src="/static/storage.js"></script>
 <script defer src="/static/app.js"></script>
 </head>
 <body>
 <header><div class="wrap row">
 <img src="/assets/logo.svg" width="34" height="34" alt=""><strong>Bazaltix Hub</strong><small id="version"></small>
-<button id="theme" class="push">☀ Светлая</button><button id="logout" hidden>Выйти</button>
+<small id="who" hidden></small><button id="theme" class="push">☀ Светлая</button><button id="logout" hidden>Выйти</button>
 </div></header>
 <main class="wrap">
 <form class="bz-card" id="login" hidden>
 <h1>Управление приложениями</h1>
-<label>Пароль администратора<input type="password" name="password" required autocomplete="current-password"></label>
+<label>Логин<input name="username" required value="admin" maxlength="40" autocomplete="username"></label>
+<label>Пароль<input type="password" name="password" required autocomplete="current-password"></label>
 <button class="primary">Войти в Hub</button></form>
+<section id="workspace" hidden></section>
 <div id="dash" hidden>
 <div class="row lead"><div><h1>Мои приложения</h1><p id="subtitle"></p></div>
-<button class="push primary" id="refresh">Проверить сейчас</button></div>
+<button class="push" id="switcher">Открыть через Hub</button><button class="primary" id="refresh">Проверить сейчас</button></div>
 <div class="metrics" id="metrics"></div>
 <div class="row agent" id="agent"></div>
 <nav id="tabs"></nav>

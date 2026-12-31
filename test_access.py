@@ -1,0 +1,78 @@
+import os
+import secrets
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import jwt
+from fastapi.testclient import TestClient
+
+import agent
+import main
+import pair
+
+
+class Access(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))/"Bazaltix-Hub"
+        self.root.mkdir()
+        self.enterContext(patch.object(agent,"ROOT",self.root))
+
+    def test_isolation_and_revocation(self):
+        pw = secrets.token_hex(18)
+        origin = "http://127.0.0.1:8140"
+        secret = secrets.token_hex(32)
+        self.enterContext(patch.multiple(main, DB=self.root/"db",PASSWORD=pw))
+        self.enterContext(patch.dict(os.environ,HUB_ORIGIN=origin,SSO_DESK_KEY=secret))
+        self.enterContext(patch.object(main,"target",return_value="http://127.0.0.1:8110"))
+        self.enterContext(patch.object(main,"refresh"))
+        c = self.enterContext(TestClient(main.app))
+
+        def auth(name,password):
+            result = c.post("/api/login",json=dict(username=name,password=password)).raise_for_status()
+            return {"Authorization":"Bearer "+result.json()["token"],"Origin":origin}
+        owner = auth("admin",pw)
+        user = dict(username="tester",password=secrets.token_hex(16),grants={"desk":"staff"})
+        uid = c.post("/api/users",headers=owner,json=user).raise_for_status().json()["id"]
+        member = auth("tester",user["password"])
+        for path in ["users","dashboard","agent","agent/backups/desk"]:
+            response = c.get("/api/"+path,headers=member)
+            self.assertEqual(response.status_code,403)
+        self.assertEqual(c.post("/api/users",headers=member,json=user).status_code,403)
+        self.assertEqual(c.post("/api/sso/forms",headers=member).status_code,403)
+        self.assertEqual(c.post("/api/sso/desk",headers={**member,"Origin":"null"}).status_code,403)
+        ticket = c.post("/api/sso/desk",headers=member).raise_for_status().json()["ticket"]
+        claims = jwt.decode(ticket,secret,algorithms=["HS256"],issuer=origin,audience="bazaltix:desk")
+        self.assertEqual((claims["account"],claims["exp"]-claims["iat"]),("staff",30))
+        self.assertNotIn(user["password"],c.get("/api/users",headers=owner).text)
+        path = "/api/users/"+uid+"?revision=1"
+        user.update(enabled=False,password="")
+        c.put(path,headers=owner,json=user).raise_for_status()
+        self.assertEqual(c.put(path,headers=owner,json=user).status_code,409)
+        self.assertEqual(c.get("/api/me",headers=member).status_code,401)
+        self.assertEqual(c.delete("/api/users/admin?revision=1",headers=owner).status_code,400)
+        c.delete("/api/users/"+uid+"?revision=2",headers=owner).raise_for_status()
+
+    def test_pairing(self):
+        env = self.root/".env"
+        env.write_text("HUB_PORT=8181\n")
+        for app in ("Docs","Desk"):
+            folder = self.root.parent/("Bazaltix-"+app)
+            folder.mkdir()
+            (folder/"compose.yaml").write_text("BAZALTIX_HUB_KEY")
+            (folder/"setup.sh").touch()
+            (folder/".env").write_text("KEEP=value\n")
+        pair.configure("enable",["all"])
+        before = env.read_text()
+        self.assertNotEqual(pair.get(before,"SSO_DOCS_KEY"),pair.get(before,"SSO_DESK_KEY"))
+        self.assertEqual(env.stat().st_mode & 0o777,0o600)
+        desk = self.root.parent/"Bazaltix-Desk"/".env"
+        self.assertIn("http://127.0.0.1:8181",desk.read_text())
+        pair.configure("enable",["all"])
+        self.assertEqual(env.read_text(),before)
+        pair.configure("disable",["desk"])
+        self.assertEqual(desk.read_text(),"KEEP=value\n")
+        desk.write_text("BAZALTIX_HUB_KEY=conflict\n")
+        with self.assertRaises(ValueError):
+            pair.configure("enable",["all"])

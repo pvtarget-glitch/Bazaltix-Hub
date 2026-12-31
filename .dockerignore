@@ -5,3 +5,4 @@
 !static/**
 !assets/
 !assets/*.svg
+!accounts.py

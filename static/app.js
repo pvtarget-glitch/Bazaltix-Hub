@@ -15,7 +15,7 @@ function icon(id){
 }
 const stamp=t=>new Date(t*1000).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const labels={ok:'В сети',partial:'Частично',disabled:'Отключено',warning:'Проверить',offline:'Нет ответа'}
-const tabs={catalog:'Приложения',links:'Интеграции',backups:'Копии',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления'}
+const tabs={catalog:'Приложения',links:'Интеграции',backups:'Копии',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления',users:'Пользователи'}
 const pill=s=>el('span',labels[s],'pill '+s)
 let token=sessionStorage.getItem('hub'),page='catalog',products,data,timer,busy=false
 const name=id=>products[id][0]
@@ -40,7 +40,7 @@ async function api(url,method='GET',body){
   if(response.status===401){
     sessionStorage.removeItem('hub')
     if(token)location.reload()
-    throw Error('Неверный пароль')
+    throw Error('Неверный логин или пароль')
   }
   if(!response.ok){
     const error=await response.json().catch(()=>({}))
@@ -51,7 +51,7 @@ async function api(url,method='GET',body){
 $('login').onsubmit=async e=>{
   e.preventDefault()
   const form=e.target
-  token=(await api('login','POST',{password:form.elements.password.value})).token
+  token=(await api('login','POST',{username:form.elements.username.value.trim(),password:form.elements.password.value})).token
   sessionStorage.setItem('hub',token);form.reset();await load()
 }
 $('logout').onclick=async()=>{
@@ -108,7 +108,9 @@ function card(s){
   title.append(el('h2','Bazaltix '+name(id)),el('p',products[id][2]))
   line.append(el('b',s.version?'v'+s.version:'Версия неизвестна'),el('small',online(s)?s.ms+' мс':s.reason))
   actions.append(button('Подробнее',()=>details(s)))
-  if(online(s))actions.append(link('Открыть',s.url))
+  const access=profile.apps.find(item=>item.id===id)
+  if(access?.ready&&access.account)actions.append(button('Войти через Hub',()=>launchApp(id),'primary'))
+  if(online(s))actions.append(link(access?.ready&&access.account?'Локальный вход':'Открыть',s.url+(id==='cms'?'/admin':'')))
   if(agent.connected&&agent.projects[id]==='absent'&&!online(s))
     actions.append(button('Установить',()=>confirmJob('install',id),'primary'))
   else if(agent.connected&&agent.projects[id]==='local'&&r?.approval&&r.tip!==r.head&&r.compatible)
@@ -147,6 +149,8 @@ function render(){
     }
   }else if(page==='backups'&&agent.space){
     showStorage()
+  }else if(page==='users'){
+    showUsers()
   }else if(page==='schedule'){
     scheduleList()
   }else if(page==='alerts'){
@@ -183,7 +187,7 @@ function render(){
       cards.append(row)
     }
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.4.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.5.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -197,6 +201,19 @@ async function load(force=false){
   busy=true;$('refresh').disabled=true
   try{
     if(!products)products=await (await fetch('/static/products.json')).json()
+    profile=await api('me')
+    $('who').hidden=false
+    $('who').textContent=profile.username
+    $('login').hidden=true
+    $('logout').hidden=false
+    $('version').textContent='v'+profile.version
+    if(!profile.owner){
+      $('workspace').hidden=false
+      $('dash').hidden=true
+      launcher($('workspace'))
+      return
+    }
+    $('workspace').hidden=true
     if(force)await api('refresh','POST')
     data=await api('dashboard')
     agent=data.agent
@@ -324,7 +341,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.4.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.5.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }
@@ -474,6 +491,7 @@ function resources(){
     row.append(button('Журнал',()=>logView(item)));cards.append(row)
   }
 }
+$('switcher').onclick=()=>{modal('Войти через Hub');launcher($('body'))}
 if(token)load()
 else $('login').hidden=false
 setInterval(async()=>{
