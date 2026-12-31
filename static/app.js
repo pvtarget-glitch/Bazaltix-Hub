@@ -187,7 +187,7 @@ function render(){
       cards.append(row)
     }
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.5.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.6.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -223,7 +223,7 @@ async function load(force=false){
 $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
-const verbs={install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
+const verbs={install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
 const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
 const jobTitle=j=>verbs[j.action]+' · '+name(j.product)+(j.target?' → '+name(j.target):'')
 function agentBar(){
@@ -259,6 +259,10 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
+    if(agent.version!=='0.6.0'){
+      body.append(el('p','Перезапустите агент версии 0.6.0 для проверки миграций.','problem'))
+      return
+    }
     const report=data.reports[product]
     if(!report?.compatible||!report.approval||report.head===report.tip){
       body.append(button(verbs.check,()=>confirmJob('check',product)))
@@ -284,7 +288,7 @@ function confirmJob(action,product,target=''){
       install:'Агент скачает официальную ветку main с GitHub в соседний каталог Bazaltix-'+name(product)+' и запустит Docker Compose. Пароль новой установки ищите в её .env или терминале агента. В CRM создайте владельца при первом входе.',
       check:'Агент сравнит локальную ветку main с GitHub. Рабочие файлы и контейнеры не изменятся.',
       backup:'Агент создаст проверенную копию в ~/bazaltix-backups. В ней могут быть пароли и личные данные.',
-      update:'Агент проверит main на GitHub. Если есть изменения, он сначала создаст и проверит копию, затем обновит код и запустит сборку. Возможен перерыв в работе. Автоматического отката нет.'
+      update:'Агент проверит main на GitHub. Если есть изменения, он создаст копию и проверит новую версию на ней в изоляции. Только после успешной проверки начнётся обновление установки. Возможен перерыв в работе. Автоматического отката нет.'
     }
     body.append(el('p',notes[action]))
   }
@@ -319,7 +323,10 @@ function operationList(){
     const row=el('div','','row listrow bz-card')
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
-    if(job.state==='error')row.append(el('p',jobError(job)))
+    const trial=job.result?.trial
+    if(trial?.state==='done')row.append(trialSummary(job.product,trial))
+    if(trial?.state==='error')row.append(el('p','Пробный запуск не прошёл. Изменения не применены. Проверьте копию, сборку и миграции.','problem'))
+    else if(job.state==='error')row.append(el('p',jobError(job)))
     if(['check','update'].includes(job.action)&&job===agent.jobs[0]&&job.state!=='running'){
       const report=data.reports[job.product]
       if(report?.checked>=job.started){
@@ -328,7 +335,7 @@ function operationList(){
           row.append(button('Обновить',()=>confirmJob('update',job.product),'primary'))
       }
     }
-    if(['verify','restore','clean'].includes(job.action))archiveResult(row,job)
+    if(['verify','restore','trial','clean'].includes(job.action))archiveResult(row,job)
     if(job.state==='missed')row.append(el('p','Опоздание больше 15 минут. Создайте копию вручную в удобное время.'))
     if(job.state==='interrupted')row.append(el('p','Агент перезапустился во время операции. Проверьте состояние приложения.'))
     if(job.state==='done'&&job.action==='connect')row.append(el('p','Отправьте пробные данные и проверьте их в целевом приложении.'))
@@ -341,7 +348,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.5.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.6.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

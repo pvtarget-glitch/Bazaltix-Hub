@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -484,7 +484,7 @@ class Pin(Product,Preference):
 
 
 class Archive(Product):
-    action: str = Field(pattern=r"^(verify|restore|clean)$")
+    action: str = Field(pattern=r"^(verify|restore|trial|clean)$")
     subject: str = Field(pattern=r"^[a-z0-9-]+(\.dump)?$",max_length=64)
     confirm: bool
 
@@ -540,6 +540,8 @@ async def agent_status(key=Depends(admin)):
 
 @app.post("/api/agent")
 async def start(data:Operation,key=Depends(admin)):
+    if data.action=="update" and (await agent_request("status")).get("version")!=VERSION:
+        raise HTTPException(409,"Перезапустите агент той же версии, что и Hub")
     if data.action=="connect" and data.product+":"+data.target not in PAIRS:
         raise HTTPException(400,"Неизвестная связь")
     return await agent_request("start",**data.model_dump(exclude=set() if data.action=="update" else {"approval"}))

@@ -16,6 +16,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 import compatibility
+import rehearsal
 import vault
 
 ROOT=Path(__file__).resolve().parent
@@ -99,11 +100,32 @@ def recover(pid,folder,destination):
     verify(pid,destination)
 
 
+def trial(pid,folder,revision,path):
+    stamp,size=vault.inspect(path)
+    storage().require_space(size)
+    if pid=="crm":
+        vault.check_dump(path)
+    else:
+        verify(pid,path)
+    result=rehearsal.run(folder,revision,pid,path,DBS,TABLES)
+    storage().register(pid,path.name,expected=stamp)
+    return result
+
+
 def archive(pid,action,subject):
     """Browser jobs accept a validated basename or a cleanup preview token only."""
     store=storage()
     if action=="clean":
         return dict(removed=store.prune(pid,verify,subject))
+    if action=="trial":
+        path=store.path(pid,subject)
+        folder=ROOT.parent/("Bazaltix-"+NAMES[pid])
+        if (folder.is_symlink() or not (folder/".git").is_dir() or
+                call(folder,"git","remote","get-url","origin").removesuffix(".git")!=
+                "https://github.com/pvtarget-glitch/"+folder.name or
+                call(folder,"git","branch","--show-current")!="main" or call(folder,"git","status","--porcelain")):
+            raise ValueError("Нужна чистая установка main")
+        return trial(pid,folder,call(folder,"git","rev-parse","HEAD"),path)
     if action not in ("verify","restore"):
         raise ValueError()
     path=store.path(pid,subject)
@@ -174,6 +196,7 @@ def backup(pid,folder):
     store.register(pid,path.name,created=True)
     print("Копия проверена",path,flush=True)
     report(pid,backup=int(time.time()),name=path.name)
+    return path
 
 
 def check(pid,folder,url):
@@ -186,7 +209,7 @@ def check(pid,folder,url):
     audit=compatibility.inspect(pid,head,tip,lambda *args:call(folder,"git",*args))
     compatible=not audit["reason"]
     report(pid,checked=int(time.time()),head=head[:10],tip=tip[:10],compatible=compatible,
-           approval=head+":"+tip,**audit)
+           approval=head+":"+tip,trial=None,**audit)
     if not compatible:
         raise ValueError("Проверьте совместимость перед обновлением · "+audit["reason"])
     print("Текущий",head,"main",tip)
@@ -235,7 +258,7 @@ def connect(folder,pid,target):
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["connect","install","check","backup","update","verify","restore"])
+    parser.add_argument("action",choices=["connect","install","check","backup","update","verify","restore","trial"])
     parser.add_argument("product",choices=NAMES)
     parser.add_argument("copy",nargs="?",type=Path,help="Путь к копии или целевой продукт для connect")
     args=parser.parse_args()
@@ -245,6 +268,11 @@ def main():
     url="https://github.com/pvtarget-glitch/"+slug+".git"
     if folder.is_symlink():
         raise ValueError("Нужен обычный каталог проекта")
+    if action=="trial":
+        if not args.copy or args.copy.parent!=Path("."):
+            parser.error("Укажите имя копии из хранилища Hub")
+        print(json.dumps(archive(pid,action,args.copy.name)))
+        return
     if action in ("verify","restore"):
         if not args.copy:
             parser.error("Укажите путь к доверенной копии")
@@ -290,8 +318,17 @@ def main():
         if head==tip:
             print("Локальная ветка актуальна. Для повторной сборки используйте ./setup.sh или docker compose up -d --build в каталоге приложения.")
             return
-        backup(pid,folder)
-        if call(folder,"git","rev-parse","HEAD")!=head or call(folder,"git","status","--porcelain"):
+        path=backup(pid,folder)
+        job=os.environ.get("BZ_TRIAL_JOB","")
+        report(pid,trial={"state":"running","commit":tip[:10],"job":job})
+        try:
+            result=trial(pid,folder,tip,path)
+        except Exception:
+            report(pid,trial={"state":"error","commit":tip[:10],"job":job})
+            raise
+        report(pid,trial={"state":"done","job":job,**result})
+        if (call(folder,"git","branch","--show-current")!="main" or
+                call(folder,"git","rev-parse","HEAD")!=head or call(folder,"git","status","--porcelain")):
             raise ValueError("Локальная ветка изменилась во время копирования")
         call(folder,"git","merge","--ff-only",tip,capture=False)
     command=["docker","compose","up","-d","--build"] if pid=="crm" else ["./setup.sh"]

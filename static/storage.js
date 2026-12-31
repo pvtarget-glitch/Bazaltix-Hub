@@ -28,6 +28,7 @@ function auditText(id,r){
   return block
 }
 function jobError(job){
+  if(job.action==='trial')return 'Пробный запуск не завершён. Проверьте копию, свободное место, Docker и чистоту локальной main.'
   if(job.action==='verify')return 'Копия не прошла проверку. Проверьте целостность файлов и доступ к Docker для CRM.'
   if(job.action==='restore')return 'Не удалось восстановить копию. Проверьте свободное место и выполните проверку повторно.'
   if(job.action==='clean')return 'Очистка прервана. Обновите список и проверьте состояние оставшихся копий.'
@@ -137,6 +138,7 @@ async function showStorage(){
           if(page==='backups')await showStorage()
         }finally{e.target.disabled=false}
       }),button('Проверить',()=>archiveDialog(product,copy,false)),button('Восстановить',()=>archiveDialog(product,copy,true)))
+      if(agent.version==='0.6.0')actions.append(button('Пробный запуск',()=>trialDialog(product,copy)))
     }
     const meta=el('div');meta.append(title,el('code',copy.name))
     row.append(meta,actions);cards.append(row)
@@ -202,10 +204,22 @@ function archiveDialog(product,copy,restore){
     }catch(e){info.className='problem';info.textContent=e.message;start.disabled=false}
   }
 }
+function trialSummary(product,result){
+  const label=product==='crm'?'PostgreSQL · применено миграций':'API и SQLite · изменено таблиц'
+  return el('p','Проверено на копии · v'+result.version+' · '+result.commit+' · '+label+' · '+result.changes)
+}
+function trialDialog(product,copy){
+  modal(name(product)+' · Пробный запуск',el('code',copy.name),
+    el('p',product==='crm'?'Временный PostgreSQL восстановит дамп. Hub выполнит миграции TypeORM и сверит количество организаций, сотрудников и заказов.':
+      'Hub запустит API на отдельной копии базы, проверит ответ сервиса, связи таблиц и количество основных записей. Файлы вложений в контейнер не передаются.'),
+    el('p','Сборка использует текущий локальный коммит main и может загружать зависимости. Временные контейнеры работают без внешней сети и опубликованных портов. После проверки агент удалит их.'),
+    confirmArchive(product,'trial',copy.name,'Запустить проверку','Собрать образ и проверить копию в Docker'))
+}
 function archiveResult(row,job){
   if(job.action!=='clean')row.append(el('code',job.subject))
   if(job.state==='done'){
     const result=job.result||{}
+    if(job.action==='trial')row.append(trialSummary(job.product,result))
     if(result.directory)row.append(command('cd ~/bazaltix-backups/'+result.directory+'/payload'))
     if(result.project){
       row.append(el('p','Отдельная база PostgreSQL запущена. Выполняйте команды из каталога Bazaltix-CRM.'))

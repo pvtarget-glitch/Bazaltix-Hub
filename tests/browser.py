@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py"):
+    for name in ("bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -39,7 +39,12 @@ case "$1" in
  ps) echo '123456789abc|bazaltix-forms|forms|running|32kB (virtual 101MB)' ;;
  stats) echo '123456789abc|2.3%|45MiB / 3GiB' ;;
  logs) echo 'Data ready'; echo 'Authorization: private-value' ;;
- network|stop|start) : ;;
+ network|stop|start|rm|image) : ;;
+ build) cat >/dev/null ;;
+ run) test "$2" = "--cidfile" || exit 98
+      printf '%064d' 1 > "$3"
+      cat >/dev/null
+      echo '{"version":"0.4.0","changes":0}' ;;
  compose) echo 123456789abc ;;
  cp) python3 -c 'import sqlite3,sys;sqlite3.connect(sys.argv[1]+"/forms.db").execute("CREATE TABLE forms(id)")' "$3" ;;
  *) exit 99 ;;
@@ -118,6 +123,7 @@ def initialize():
     a.locator("article").filter(has_text="Bazaltix Forms").get_by_text("Подробнее").click()
     a.locator("#body").get_by_text("Обновить",exact=True).click()
     finish()
+    a.locator("#cards .listrow").first.get_by_text("Проверено на копии",exact=False).wait_for()
     assert (forms/"updated").exists() and list((root/"bazaltix-backups").glob("forms-*/manifest.json"))
     tab("Интеграции")
     a.get_by_text("Подключение",exact=True).first.click()
@@ -219,6 +225,11 @@ def initialize():
     first=a.locator(".copy-row").first
     first.get_by_text("Защитить",exact=True).click()
     first.get_by_text("Защищена",exact=True).wait_for()
+    first.get_by_text("Пробный запуск",exact=True).click()
+    a.check("#body input[type=checkbox]")
+    finish()
+    a.locator("#cards .listrow").first.get_by_text("Проверено на копии",exact=False).wait_for()
+    tab("Копии")
     first.get_by_text("Восстановить",exact=True).click()
     a.get_by_text("Проверить копию",exact=True).click()
     a.get_by_text("Восстановить отдельно",exact=True).wait_for()

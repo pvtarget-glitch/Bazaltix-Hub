@@ -56,7 +56,7 @@ def announce(job):
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
         label=dict(check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
-                   verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
+                   trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
 
@@ -128,7 +128,7 @@ def execute(job,secret):
     state="error"
     result={}
     try:
-        if job["action"] in ("verify","restore","clean"):
+        if job["action"] in ("verify","restore","trial","clean"):
             with agent.operation_lock():
                 result=agent.archive(pid,job["action"],job["subject"])
             state="done"
@@ -137,9 +137,17 @@ def execute(job,secret):
         env=dict(os.environ,GIT_TERMINAL_PROMPT="0",BZ_AGENT_PIPE="1")
         if job["action"]=="update":
             env["BZ_APPROVAL"]=job["subject"]
+            env["BZ_TRIAL_JOB"]=str(job["id"])
         output=sp.DEVNULL if BACKGROUND else None
         proc=sp.run(args,cwd=ROOT,input=secret+"\n",text=True,env=env,
                     stdout=output,stderr=output,start_new_session=True)
+        if job["action"]=="update":
+            try:
+                trial=json.loads((ROOT/"reports"/(pid+".json")).read_text()).get("trial")
+                if isinstance(trial,dict) and trial.get("job")==str(job["id"]):
+                    result["trial"]=trial
+            except (OSError,ValueError,AttributeError):
+                pass
         if proc.returncode==0:
             state="done"
     except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,sp.SubprocessError,RecursionError):
@@ -193,7 +201,7 @@ def storage_request(msg):
             return {"error":"Дождитесь окончания предыдущей операции"}
         if op=="archive" and set(msg)=={"op","product","action","subject","confirm"}:
             action,subject=msg["action"],msg["subject"]
-            if action not in ("verify","restore","clean") or msg["confirm"] is not (action!="verify"):
+            if action not in ("verify","restore","trial","clean") or msg["confirm"] is not (action!="verify"):
                 raise ValueError()
             if action=="clean":
                 if not isinstance(subject,str) or not re.fullmatch("[a-f0-9]{64}",subject):
@@ -228,7 +236,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.5.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.6.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

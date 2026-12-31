@@ -147,6 +147,30 @@ class StorageTest(unittest.TestCase):
         dumps[-2].with_suffix(".sha256").unlink()
         self.assertEqual(self.store.page("crm",0)["preview"]["count"],0)
 
+    def test_trial_rechecks_snapshot_before_and_after(self):
+        path=self.make(1)
+        file=path/"payload"/".env"
+        with patch("rehearsal.run",side_effect=lambda *a:file.write_text("changed")) as run:
+            with self.assertRaisesRegex(ValueError,"изменилась"):
+                agent.trial("forms",self.home,"b"*40,path)
+            with self.assertRaisesRegex(ValueError,"контрольная сумма"):
+                agent.trial("forms",self.home,"b"*40,path)
+            run.assert_called_once()
+
+    def test_failed_trial_never_merges_or_restarts(self):
+        path=self.make(2)
+        origin="https://github.com/pvtarget-glitch/Bazaltix-Forms.git"
+        with patch("sys.argv",["agent.py","update","forms"]), patch.dict(os.environ,BZ_AGENT_PIPE="0"), \
+                patch.object(agent,"call",return_value=origin) as git, \
+                patch.object(agent,"check",return_value=("a"*40,"b"*40)), \
+                patch.object(agent,"backup",return_value=path), \
+                patch("rehearsal.run",side_effect=TimeoutError) as run, self.assertRaises(TimeoutError):
+            agent.main()
+        git.assert_called_once_with(self.home/"Bazaltix-Forms","git","remote","get-url","origin")
+        self.assertEqual(run.call_args.args[1],"b"*40)
+        self.assertEqual(json.loads((agent.ROOT/"reports/forms.json").read_text())["trial"]["state"],"error")
+        agent.verify("forms",path)
+
     def test_crm_wizard_uses_isolated_project(self):
         path=self.dump(1)
         folder=self.home/"Bazaltix-CRM"/"scripts"
@@ -188,7 +212,7 @@ class StorageTest(unittest.TestCase):
         for change in (dict(keep=1),dict(days=0),dict(enabled="true"),dict(product="cms"),dict(path="foo")):
             with self.assertRaises(ValueError):
                 bridge.dispatch(dict(dict(op="retention",product="desk",enabled=True,keep=5,days=10),**change))
-        for action in ("clean","restore","update","install"):
+        for action in ("clean","restore","trial","update","install"):
             with self.assertRaises(ValueError):
                 bridge.dispatch(dict(op="archive",action=action,subject="../",product="forms",confirm=False))
         with agent.operation_lock():

@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.5.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.6.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -60,7 +60,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.5.0** в шапке и надпись **Агент подключён · v0.5.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.6.0** в шапке и надпись **Агент подключён · v0.6.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -116,7 +116,18 @@ python3 service.py status
 - Для приложений SQLite агент сравнивает манифесты 1.0, объявленные API, события и определения существующих таблиц. Новые таблицы разрешены. Изменение прежних объявлений, включая часть правок форматирования, может потребовать ручной проверки.
 - Для CRM агент сверяет имя пакета и файлы миграций TypeORM. Прежние миграции должны оставаться неизменными, новые должны продолжать последовательность временных меток.
 
-Проверка статическая. Она не исполняет новый код и не доказывает совместимость фактических данных, сторонних плагинов или каждой операции миграции. Перед применением проверенного коммита агент создаёт и проверяет резервную копию.
+Команда **Проверить обновления** остаётся статической и не запускает код из GitHub. При подтверждении **Обновить** агент сначала создаёт свежую копию, собирает образ из проверенного коммита и проводит пробный запуск. Только после успеха он повторно проверяет локальную ветку, выполняет fast-forward и перезапускает приложение штатной командой. При ошибке пробного запуска рабочая ветка остаётся прежней. Обычная сборка и запуск после слияния могут завершиться ошибкой. Автоматического отката нет.
+
+### Пробный запуск на копии
+
+Откройте **Копии**, выберите продукт, нажмите **Пробный запуск**, подтвердите сборку и нажмите **Запустить проверку**. Такой запуск использует текущий локальный коммит чистой ветки main. Установка должна быть клонирована из официального HTTPS-репозитория. Агент сверяет состав и целостность копии до старта, а после проверки убеждается, что она не изменилась. В **Операциях** появятся версия, коммит и число изменений.
+
+- В Forms, Docs, Desk, Portal и Analytics только файл SQLite передаётся через stdin во временный контейнер. Там запускается Uvicorn, выполняется инициализация схемы и проверяются /api/health, манифест, целостность SQLite, внешние ключи, сохранность таблиц и число записей в основной таблице. Счётчик показывает новые и изменённые определения таблиц. Вложения и конвертер документов в запуск не входят.
+- В CRM агент восстанавливает дамп в отдельном PostgreSQL 16, запускает миграции из образа API и сверяет историю TypeORM и число организаций, пользователей и заказов. Веб-сервер CRM, очереди, Telegram и Redis не запускаются. Ноль миграций означает, что схема уже актуальна.
+- Сборка использует git archive и может загружать зависимости. Временные контейнеры не публикуют порты, не получают .env, сокет Docker или рабочие тома. Для CRM процесс миграции разделяет с временной БД только изолированное сетевое пространство. Внутри базы могут быть секреты. Используйте доверенные копии и исходники.
+- На каждый пробный контейнер задан лимит 768 МиБ. Сборка образов требует дополнительной памяти. Проверьте место и в хранилище копий, и на разделе Docker. На сборку отводится до 20 минут. При штатном завершении и обработанных ошибках агент удаляет временные контейнеры с их анонимными томами и тег образа. Кэш сборки может остаться. После аварийного выключения проверьте остатки командой `docker ps -a --filter label=bazaltix.hub.rehearsal=true`.
+- Пробный запуск из хранилища не останавливает рабочий сервис. При обновлении создание свежей копии SQLite требует краткой остановки. Записи, появившиеся после копирования, в проверку не входят. Сверка количества строк не гарантирует сохранность каждого значения.
+
 
 ### Уведомления
 
@@ -153,7 +164,7 @@ python3 agent.py update desk
 
 - install клонирует main только в отсутствующую папку и запускает установку. Используйте доверенный исходный код. В main могут быть предварительные версии.
 - check обращается к GitHub, проверяет чистую ветку main и возможность fast-forward. Затем выполняет статическую проверку совместимости, описанную выше.
-- update при наличии изменений сначала создаёт и проверяет копию. После этого применяет проверенный коммит и запускает штатную сборку. При ошибке сборки Git уже может быть обновлён. Исправьте причину и повторите ./setup.sh в каталоге продукта, для CRM используйте docker compose up -d --build. Автоматического отката нет. Сверьте версию запущенного сервиса с ожидаемой.
+- update при наличии изменений сначала создаёт и проверяет копию. После пробного запуска применяет проверенный коммит и запускает штатную сборку. При ошибке сборки Git уже может быть обновлён. Исправьте причину и повторите ./setup.sh в каталоге продукта, для CRM используйте docker compose up -d --build. Автоматического отката нет. Сверьте версию запущенного сервиса с ожидаемой.
 - Для SQLite backup ненадолго останавливает выбранный контейнер, копирует /app/data, .env и при наличии .forms-network. Затем запускает его снова и проверяет контрольные суммы, состав файлов, целостность SQLite и таблицу продукта. Планируйте перерыв. При ошибке остановки или запуска проверьте docker compose ps.
 - Для CRM используются собственные backup и verify с восстановлением PostgreSQL в отдельный проект. Это копия БД. Настройки и ключи Docker-томов CRM сохраняйте отдельно по инструкции CRM.
 
@@ -161,6 +172,7 @@ python3 agent.py update desk
 
 ```bash
 python3 agent.py verify desk ~/bazaltix-backups/ИМЯ_КОПИИ
+python3 agent.py trial desk ИМЯ_КОПИИ
 python3 agent.py restore desk ~/bazaltix-backups/ИМЯ_КОПИИ
 ```
 
@@ -202,7 +214,7 @@ python main.py
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.5.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.6.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 
@@ -210,7 +222,7 @@ In **Расписание** configure a daily or weekly local time per installed
 
 Automatic pruning is off by default. Per-product rules retain at least the latest 7 eligible copies and all copies from the last 30 days by default. Pinned, untracked, pre-0.4.0, modified and restored copies stay outside these limits. Review the removal preview before confirming irreversible manual cleanup. When enabled, automatic cleanup runs after a successful standalone backup. Host metadata lives in `.agent/vault.sqlite`.
 
-The recovery wizard verifies the selected backup first. It writes SQLite files to an isolated directory or starts a separate PostgreSQL database for CRM. It never replaces the live installation. The pre-upgrade check compares declared API contracts and SQLite table definitions or the CRM migration history. Browser updates require the exact reviewed pair of Git commits. Static checks do not prove that migrations will succeed with production data.
+The recovery wizard verifies the selected backup first. It writes SQLite files to an isolated directory or starts a separate PostgreSQL database for CRM. It never replaces the live installation. The pre-upgrade check compares declared API contracts and SQLite table definitions or the CRM migration history. Browser updates require the exact reviewed pair of Git commits. Updates rehearse the candidate commit against a fresh database copy before merging. Manual trials in **Копии** use local main. SQLite trials start an isolated API. CRM trials restore into a temporary PostgreSQL 16 instance and run TypeORM migrations without running the CRM server. These checks do not cover attachments, subsequent writes, production configuration or automatic rollback.
 
 **Уведомления** lists up to 100 events. Service alerts require a working baseline and two failures at least 30 seconds apart. Desktop notifications are optional and require notify-send and a graphical session. Keep the Hub container running for health and update alerts. The standalone agent can execute schedules even when the panel is down.
 
