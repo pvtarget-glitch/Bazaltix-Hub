@@ -1,6 +1,5 @@
 """Local Linux operator tool for trusted sibling Bazaltix checkouts. No network listener."""
 import argparse
-import ast
 import fcntl
 import hashlib
 import getpass
@@ -14,8 +13,10 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
+import compatibility
+import vault
 
 ROOT=Path(__file__).resolve().parent
 BACKUPS=Path.home()/"bazaltix-backups"
@@ -24,11 +25,23 @@ DBS=dict(forms="forms.db",docs="docs.sqlite",desk="desk.sqlite",portal="portal.s
 TABLES=dict(forms="forms",docs="templates",desk="tickets",portal="clients",analytics="sites")
 
 
+def storage():
+    return vault.Vault(BACKUPS, ROOT/".agent", NAMES)
+
+
+@contextmanager
+def operation_lock():
+    with (ROOT/".agent.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+
+
 def call(folder,*args,capture=True):
     mask=0o022 if args[0]=="git" else 0o077
     result=subprocess.run(args,cwd=folder,check=True,text=True,umask=mask,
                           timeout=120 if args[:2]==("git","fetch") else None,
-                          stdout=subprocess.PIPE if capture else None)
+                          stdout=subprocess.PIPE if capture else None,
+                          stderr=subprocess.DEVNULL if os.environ.get("BZ_HUB_SERVICE")=="1" else None)
     if capture:
         return result.stdout.strip()
 
@@ -65,8 +78,11 @@ def inventory(folder):
 
 def verify(pid,folder):
     payload=folder/"payload"
+    if folder.is_symlink() or (folder/"manifest.json").is_symlink():
+        raise ValueError("Недопустимая ссылка")
     record=json.loads((folder/"manifest.json").read_text())
-    if record["product"]!=pid or payload.is_symlink() or record["files"]!=inventory(payload):
+    if (not isinstance(record,dict) or record.get("product")!=pid or payload.is_symlink() or not (payload/".env").is_file()
+            or record["files"]!=inventory(payload)):
         raise ValueError("Состав или контрольная сумма копии не совпадает")
     path=payload/"data"/DBS[pid]
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
@@ -83,21 +99,67 @@ def recover(pid,folder,destination):
     verify(pid,destination)
 
 
+def archive(pid,action,subject):
+    """Browser jobs accept a validated basename or a cleanup preview token only."""
+    store=storage()
+    if action=="clean":
+        return dict(removed=store.prune(pid,verify,subject))
+    if action not in ("verify","restore"):
+        raise ValueError()
+    path=store.path(pid,subject)
+    stamp,size=vault.inspect(path)
+    if action=="restore":
+        store.require_space(size)
+        with store.connection() as db:
+            if not db.execute("SELECT 1 FROM copies WHERE name=? AND stamp=? AND verified>0",
+                              (subject,stamp)).fetchone():
+                raise ValueError("Сначала проверьте копию")
+    result={}
+    if pid=="crm":
+        folder=ROOT.parent/"Bazaltix-CRM"
+        script=folder/"scripts/backup.py"
+        if (folder.is_symlink() or not script.is_file() or script.resolve()!=script
+                or call(folder,"git","remote","get-url","origin").removesuffix(".git")!=
+                "https://github.com/pvtarget-glitch/Bazaltix-CRM"):
+            raise ValueError("Проверьте установку CRM")
+        store.require_space()
+        vault.check_dump(path)
+        output=call(folder,sys.executable,"scripts/backup.py",action,str(path))
+        if action=="restore":
+            project=re.search(r"^Проект (crm-copy-[0-9a-f]{20})$",output,re.M)
+            if not project:
+                raise ValueError("Невозможно определить проект восстановления")
+            result["project"]=project[1]
+    elif action=="verify":
+        verify(pid,path)
+    else:
+        destination=BACKUPS/("recovery-"+pid+"-"+secrets.token_hex(6))
+        recover(pid,path,destination)
+        result["directory"]=destination.name
+    store.register(pid,subject,expected=stamp)
+    return result
+
+
 def backup(pid,folder):
+    store=storage()
+    store.require_space()
     BACKUPS.mkdir(mode=0o700,parents=True,exist_ok=True)
     if pid=="crm":
         path=Path(call(folder,sys.executable,"scripts/backup.py","backup","--dir",str(BACKUPS)))
+        if path!=store.path(pid,path.name):
+            raise ValueError("Неизвестный путь копии CRM")
+        vault.check_dump(path)
         call(folder,sys.executable,"scripts/backup.py","verify",str(path),capture=False)
     else:
         path=BACKUPS/(pid+time.strftime("-%Y%m%d-%H%M%S-")+secrets.token_hex(4))
         payload=path/"payload"
         data=payload/"data"
-        data.mkdir(parents=True)
         cid=call(folder,"docker","compose","ps","-q",pid)
         if not re.fullmatch("[a-f0-9]{12,64}",cid):
             raise ValueError("Ожидается один работающий контейнер "+pid)
         if not (folder/".env").is_file():
             raise ValueError("Не найден .env")
+        data.mkdir(parents=True)
         for name in (".env",".forms-network"):
             if (folder/name).is_file():
                 shutil.copyfile(folder/name,payload/name)
@@ -109,6 +171,7 @@ def backup(pid,folder):
         manifest=dict(product=pid,commit=call(folder,"git","rev-parse","HEAD"),files=inventory(payload))
         (path/"manifest.json").write_text(json.dumps(manifest))
         verify(pid,path)
+    store.register(pid,path.name,created=True)
     print("Копия проверена",path,flush=True)
     report(pid,backup=int(time.time()),name=path.name)
 
@@ -120,23 +183,12 @@ def check(pid,folder,url):
     head=call(folder,"git","rev-parse","HEAD")
     tip=call(folder,"git","rev-parse","FETCH_HEAD")
     call(folder,"git","merge-base","--is-ancestor",head,tip)
-    compatible=True
-    if pid!="crm":
-        source=call(folder,"git","show",tip+":main.py")
-        tree=ast.parse(source)
-        compatible=False
-        for fn in tree.body:
-            if isinstance(fn,ast.FunctionDef) and fn.name=="manifest":
-                for node in ast.walk(fn):
-                    if isinstance(node,ast.keyword) and node.arg=="spec":
-                        compatible=ast.literal_eval(node.value)=="1.0"
-                    if isinstance(node,ast.Dict):
-                        for k,v in zip(node.keys,node.values):
-                            if isinstance(k,ast.Constant) and k.value=="spec":
-                                compatible=ast.literal_eval(v)=="1.0"
-    report(pid,checked=int(time.time()),head=head[:10],tip=tip[:10],compatible=compatible)
+    audit=compatibility.inspect(pid,head,tip,lambda *args:call(folder,"git",*args))
+    compatible=not audit["reason"]
+    report(pid,checked=int(time.time()),head=head[:10],tip=tip[:10],compatible=compatible,
+           approval=head+":"+tip,**audit)
     if not compatible:
-        raise ValueError("Формат манифеста не подтверждён")
+        raise ValueError("Проверьте совместимость перед обновлением · "+audit["reason"])
     print("Текущий",head,"main",tip)
     return head,tip
 
@@ -222,14 +274,25 @@ def main():
             return
         if action=="backup":
             backup(pid,folder)
+            removed=storage().prune(pid,verify)
+            if removed:
+                print("Удалено старых копий",removed)
             return
-        head,tip=check(pid,folder,url)
+        try:
+            head,tip=check(pid,folder,url)
+        except (OSError,subprocess.SubprocessError):
+            report(pid,checked=int(time.time()),head="",tip="",approval="",compatible=False,reason="git")
+            raise
         if action=="check":
             return
+        if os.getenv("BZ_AGENT_PIPE")=="1" and os.getenv("BZ_APPROVAL")!=head+":"+tip:
+            raise ValueError("Изменения обновились. Проверьте версию ещё раз")
         if head==tip:
             print("Локальная ветка актуальна. Для повторной сборки используйте ./setup.sh или docker compose up -d --build в каталоге приложения.")
             return
         backup(pid,folder)
+        if call(folder,"git","rev-parse","HEAD")!=head or call(folder,"git","status","--porcelain"):
+            raise ValueError("Локальная ветка изменилась во время копирования")
         call(folder,"git","merge","--ff-only",tip,capture=False)
     command=["docker","compose","up","-d","--build"] if pid=="crm" else ["./setup.sh"]
     call(folder,*command,capture=False)
@@ -240,8 +303,7 @@ def main():
 if __name__=="__main__":
     try:
         os.umask(0o077)
-        with (ROOT/".agent.lock").open("a") as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with operation_lock():
             main()
     except (ValueError,OSError,sqlite3.Error,subprocess.SubprocessError,KeyError) as error:
         sys.exit(str(error))

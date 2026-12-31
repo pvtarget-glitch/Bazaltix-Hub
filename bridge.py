@@ -18,6 +18,7 @@ from pathlib import Path
 
 import agent
 import automation
+import vault
 
 ROOT=Path(__file__).resolve().parent
 RUNTIME=ROOT/".agent"/"run"
@@ -43,7 +44,7 @@ def desktop_message(title,text):
 def notify(product, text):
     """Only locally generated messages. Never pass job output or credentials."""
     if STORE.desktop():
-        title="Bazaltix Hub · "+("CMS" if product=="cms" else agent.NAMES[product])
+        title="Bazaltix Hub" if product=="hub" else "Bazaltix Hub · "+("CMS" if product=="cms" else agent.NAMES[product])
         desktop_message(title,text)
 
 
@@ -55,6 +56,7 @@ def announce(job):
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
         label=dict(check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+                   verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
 
@@ -124,29 +126,37 @@ def execute(job,secret):
     if job["target"]:
         args.append(job["target"])
     state="error"
+    result={}
     try:
+        if job["action"] in ("verify","restore","clean"):
+            with agent.operation_lock():
+                result=agent.archive(pid,job["action"],job["subject"])
+            state="done"
+            return
         # A product's setup script may print its password. Never send it to journald.
         env=dict(os.environ,GIT_TERMINAL_PROMPT="0",BZ_AGENT_PIPE="1")
+        if job["action"]=="update":
+            env["BZ_APPROVAL"]=job["subject"]
         output=sp.DEVNULL if BACKGROUND else None
         proc=sp.run(args,cwd=ROOT,input=secret+"\n",text=True,env=env,
                     stdout=output,stderr=output,start_new_session=True)
         if proc.returncode==0:
             state="done"
-    except OSError:
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,sp.SubprocessError,RecursionError):
         pass
     finally:
         with LOCK:
-            job.update(state=state,finished=int(time.time()))
+            job.update(state=state,finished=int(time.time()),result=result)
             STORE.finish(job)
         announce(job)
 
 
-def launch(pid,action,target="",secret="",slot=None,now=None):
+def launch(pid,action,target="",secret="",slot=None,now=None,subject=""):
     """Caller holds LOCK. All interactive and scheduled work uses this queue."""
     global WORKER
     if JOBS and JOBS[0]["state"]=="running":
         return {"error":"Дождитесь окончания предыдущей операции"}
-    job=STORE.begin(pid,action,target,int(time.time()) if now is None else now,slot)
+    job=STORE.begin(pid,action,target,int(time.time()) if now is None else now,slot,subject)
     if not job:
         return {}
     JOBS.insert(0,job)
@@ -170,15 +180,60 @@ def tick(now):
         announce(job)
 
 
+def storage_request(msg):
+    op=msg["op"]
+    pid=msg.get("product")
+    if op!="reserve" and pid not in agent.NAMES:
+        raise ValueError()
+    store=agent.storage()
+    if op=="backups" and set(msg)=={"op","product","offset"}:
+        return store.page(pid,msg["offset"])
+    with LOCK:
+        if JOBS and JOBS[0]["state"]=="running":
+            return {"error":"Дождитесь окончания предыдущей операции"}
+        if op=="archive" and set(msg)=={"op","product","action","subject","confirm"}:
+            action,subject=msg["action"],msg["subject"]
+            if action not in ("verify","restore","clean") or msg["confirm"] is not (action!="verify"):
+                raise ValueError()
+            if action=="clean":
+                if not isinstance(subject,str) or not re.fullmatch("[a-f0-9]{64}",subject):
+                    raise ValueError()
+            else:
+                try:
+                    store.path(pid,subject)
+                except ValueError:
+                    return {"error":"Проверьте имя и наличие копии"}
+            return launch(pid,action,subject=subject)
+        try:
+            with agent.operation_lock():
+                if op=="retention" and set(msg)=={"op","product","enabled","keep","days"}:
+                    store.configure(pid,msg["enabled"],msg["keep"],msg["days"])
+                elif op=="pin" and set(msg)=={"op","product","name","enabled"}:
+                    store.pin(pid,msg["name"],msg["enabled"])
+                elif op=="reserve" and set(msg)=={"op","reserve"}:
+                    store.set_reserve(msg["reserve"])
+                else:
+                    raise ValueError()
+        except BlockingIOError:
+            return {"error":"Идёт операция в терминале"}
+    return {}
+
+
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
     if msg=={"op":"status"}:
+        try:
+            space=agent.storage().space()
+        except (OSError,ValueError,sqlite3.Error):
+            space=None
         with LOCK:
-            return dict(version="0.3.0",jobs=[j.copy() for j in JOBS],
+            return dict(version="0.4.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
+    if msg.get("op") in ("backups","retention","pin","archive","reserve"):
+        return storage_request(msg)
     if msg=={"op":"metrics"}:
         return metrics()
     if msg.get("op")=="desktop" and set(msg)=={"op","enabled"}:
@@ -190,7 +245,9 @@ def dispatch(msg):
     if msg.get("op")=="incident" and set(msg)=={"op","product","kind"}:
         texts={"offline":"Сервис недоступен. Проверьте его в Hub",
                "recovered":"Сервис снова доступен","update":"В main есть изменения"}
-        if msg["kind"] not in texts or msg["product"] not in (*agent.NAMES,"cms"):
+        if msg["product"]=="hub":
+            texts={"disk_low":"Мало места для резервных копий","disk_ok":"Места для копий снова достаточно"}
+        if msg["kind"] not in texts or msg["product"] not in (*agent.NAMES,"cms","hub"):
             raise ValueError()
         notify(msg["product"],texts[msg["kind"]])
         return {}
@@ -209,7 +266,10 @@ def dispatch(msg):
         raise ValueError()
     if msg.get("op")=="logs" and set(msg)=={"op","product","service"}:
         return logs(pid,msg["service"])
-    if msg.get("op")!="start" or set(msg)!={"op","action","product","target","secret"}:
+    keys={"op","action","product","target","secret"}
+    if msg.get("action")=="update":
+        keys.add("approval")
+    if msg.get("op")!="start" or set(msg)!=keys:
         raise ValueError()
     action,target,secret=msg["action"],msg["target"],msg["secret"]
     if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS):
@@ -220,8 +280,17 @@ def dispatch(msg):
         raise ValueError()
     if install_state(pid)!=("absent" if action=="install" else "local"):
         return {"error":"Проверьте папку проекта рядом с Hub"}
+    if action=="update":
+        if not re.fullmatch(r"[a-f0-9]{40,64}:[a-f0-9]{40,64}",msg["approval"]):
+            return {"error":"Сначала проверьте обновления"}
+        try:
+            report=json.loads((ROOT/"reports"/(pid+".json")).read_text())
+        except (OSError,ValueError):
+            return {"error":"Сначала проверьте обновления"}
+        if not report.get("compatible") or report.get("approval")!=msg["approval"]:
+            return {"error":"Версия изменилась. Повторите проверку"}
     with LOCK:
-        return launch(pid,action,target,secret)
+        return launch(pid,action,target,secret,subject=msg.get("approval",""))
 
 
 class Handler(socketserver.BaseRequestHandler):

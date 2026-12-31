@@ -13,6 +13,7 @@ import main
 class AgentTest(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(bridge.agent,ROOT=self.root,BACKUPS=self.root/"backup"))
         self.enterContext(patch.multiple(bridge,ROOT=self.root,JOBS=[],STORE=bridge.automation.Store(self.root/"jobs.db")))
         self.start=dict(op="start",action="install",product="desk",target="",secret="")
 

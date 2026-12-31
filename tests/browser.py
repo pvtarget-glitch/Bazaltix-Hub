@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bridge.py","agent.py","main.py","automation.py"):
+    for name in ("bridge.py","agent.py","main.py","automation.py","vault.py","compatibility.py"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -62,7 +62,10 @@ esac
         git(fixture,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","-qm","fixture")
     fixture.mkdir()
     git(fixture,"init","-b","main","-q")
-    (fixture/"main.py").write_text('def manifest(): return dict(spec="1.0")')
+    (fixture/"main.py").write_text('''def manifest():
+    return dict(id="forms", spec="1.0", version="0.4.0", api=[], accepts=[], publishes=[])
+def initialize():
+    db.executescript("CREATE TABLE IF NOT EXISTS forms(id);")''')
     (fixture/".gitignore").write_text(".env\n")
     (fixture/"compose.analytics.yaml").touch()
     executable(fixture/"setup.sh",'test -f .env || echo OTHER=1 > .env\n')
@@ -109,6 +112,10 @@ esac
     commit()
     tab("Приложения")
     a.locator("article").filter(has_text="Bazaltix Forms").get_by_text("Подробнее").click()
+    a.locator("#body").get_by_text("Проверить обновления",exact=True).click()
+    finish()
+    tab("Приложения")
+    a.locator("article").filter(has_text="Bazaltix Forms").get_by_text("Подробнее").click()
     a.locator("#body").get_by_text("Обновить",exact=True).click()
     finish()
     assert (forms/"updated").exists() and list((root/"bazaltix-backups").glob("forms-*/manifest.json"))
@@ -126,7 +133,9 @@ esac
     a.locator("pre").filter(has_text="Data ready").wait_for()
     assert "private-value" not in a.locator("pre").inner_text()
     a.click("#close")
-    tab("Уведомления")
+    a.locator("#tabs button").filter(has_text="Уведомления").click()
+    a.get_by_text("Отметить все прочитанными").click()
+    a.locator("#tabs .counter").wait_for(state="detached")
     a.get_by_text("Включить уведомления Linux",exact=True).click()
     a.get_by_text("Отключить уведомления Linux",exact=True).wait_for()
     tab("Расписание")
@@ -167,7 +176,7 @@ esac
     a.locator("#tabs .counter").filter(has_text="2").wait_for()
     a.locator("#tabs button").filter(has_text="Уведомления").click()
     a.get_by_text("Копия пропущена из-за опоздания").wait_for()
-    a.get_by_text("В main есть изменения").wait_for()
+    a.get_by_text("В main есть изменения").first.wait_for()
     assert "В main есть изменения" in (root/"notifications").read_text()
     a.get_by_text("Отметить все прочитанными").click()
     a.locator("#tabs .counter").wait_for(state="detached")
@@ -198,7 +207,44 @@ esac
     plans.locator("button").first.click()
     a.get_by_text("Отключить",exact=True).click()
     plans.get_by_text("Выключено",exact=True).wait_for()
+    tab("Копии")
+    a.locator(".copy-row").first.wait_for()
+    assert a.locator(".copy-row").count()==3
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    a.get_by_text("Правила хранения",exact=True).click()
+    a.locator("#body input[type=number]").first.fill("2")
+    a.locator("#body input[type=number]").last.fill("7")
+    a.locator("#body button").click()
+    a.get_by_text("Минимум копий · 2",exact=False).wait_for()
+    first=a.locator(".copy-row").first
+    first.get_by_text("Защитить",exact=True).click()
+    first.get_by_text("Защищена",exact=True).wait_for()
+    first.get_by_text("Восстановить",exact=True).click()
+    a.get_by_text("Проверить копию",exact=True).click()
+    a.get_by_text("Восстановить отдельно",exact=True).wait_for()
+    assert a.locator("#body button").is_disabled()
+    a.check("#body input[type=checkbox]")
+    a.locator("#body button").click()
+    a.locator("#cards .listrow").first.locator("code").filter(has_text="recovery-forms-").wait_for()
+    assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==1
+    assert secret in (forms/".env").read_text()
     assert secret not in a.content()
+    # Age only our disposable fixture's index. Pinned copies are outside the keep count.
+    db=sqlite3.connect(hub/".agent"/"vault.sqlite")
+    with db:
+        db.execute("UPDATE copies SET created=created-864000")
+    db.close()
+    tab("Копии")
+    first.get_by_text("Снять защиту",exact=True).wait_for()
+    assert not a.locator("#cards button").filter(has_text="Очистить").count()
+    first.get_by_text("Снять защиту",exact=True).click()
+    a.locator("#cards button").filter(has_text="Очистить · 1").click()
+    assert a.locator("#body button").is_disabled()
+    a.check("#body input[type=checkbox]")
+    a.locator("#body button").click()
+    a.get_by_text("Удалено копий · 1",exact=True).wait_for()
+    assert len(list((root/"bazaltix-backups").glob("forms-*/manifest.json")))==2
+    assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==1
     bridge.terminate()
     bridge.wait()
     a.click("#refresh")

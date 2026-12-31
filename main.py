@@ -14,12 +14,12 @@ from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -156,6 +156,13 @@ def collect(db,agent,reports):
     """Deduplicate events across monitor ticks, browser tabs and Hub restarts."""
     messages=[]
     cursor=dict(db.execute("SELECT name,value FROM cursors"))
+    if agent.get("space"):
+        level="disk_low" if agent["space"]["low"] else "disk_ok"
+        if cursor.get("disk")!=level:
+            db.execute("INSERT OR REPLACE INTO cursors VALUES('disk',?)",(level,))
+            if level=="disk_low" or "disk" in cursor:
+                alert(db,int(time.time()),"hub",level)
+                messages.append(("hub",level))
     # Keep two windows of agent IDs. An older response can arrive after a newer one.
     seen=json.loads(cursor.get("jobs","[]"))
     changed=False
@@ -370,7 +377,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -390,6 +397,7 @@ class Operation(BaseModel):
     product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
     target: str = Field(default="",max_length=16)
     secret: str = Field(default="",max_length=64)
+    approval: str = Field(default="",max_length=129)
 
 
 class Preference(BaseModel):
@@ -397,11 +405,64 @@ class Preference(BaseModel):
     enabled: bool
 
 
-class Schedule(Preference):
+class Product(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
     product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
+
+
+class Schedule(Product,Preference):
     action: str = Field(pattern=r"^(backup|check)$")
     day: int = Field(ge=-1,le=6)
     clock: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+class Retention(Product,Preference):
+    keep: int = Field(ge=2,le=365)
+    days: int = Field(ge=1,le=3650)
+
+
+class Pin(Product,Preference):
+    name: str = Field(pattern=r"^[a-z]+-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}(\.dump)?$",max_length=64)
+
+
+class Archive(Product):
+    action: str = Field(pattern=r"^(verify|restore|clean)$")
+    subject: str = Field(pattern=r"^[a-z0-9-]+(\.dump)?$",max_length=64)
+    confirm: bool
+
+
+class Reserve(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    reserve: int = Field(ge=1,le=1024)
+
+
+@app.get("/api/agent/backups/{product}")
+async def backups(product:str,offset:int=Query(default=0,ge=0,le=10000000),key=Depends(admin)):
+    if product not in PORTS or product=="cms":
+        raise HTTPException(404)
+    return await agent_request("backups",product=product,offset=offset)
+
+
+@app.put("/api/agent/retention")
+async def retention(data:Retention,key=Depends(admin)):
+    return await agent_request("retention",**data.model_dump())
+
+
+@app.put("/api/agent/pin")
+async def pin(data:Pin,key=Depends(admin)):
+    return await agent_request("pin",**data.model_dump())
+
+
+@app.put("/api/agent/reserve")
+async def reserve(data:Reserve,key=Depends(admin)):
+    return await agent_request("reserve",**data.model_dump())
+
+
+@app.post("/api/agent/archive")
+async def archive(data:Archive,key=Depends(admin)):
+    if data.confirm!=(data.action!="verify"):
+        raise HTTPException(400,"Проверьте подтверждение операции")
+    return await agent_request("archive",**data.model_dump())
 
 
 @app.put("/api/agent/schedule")
@@ -423,7 +484,7 @@ async def agent_status(key=Depends(admin)):
 async def start(data:Operation,key=Depends(admin)):
     if data.action=="connect" and data.product+":"+data.target not in PAIRS:
         raise HTTPException(400,"Неизвестная связь")
-    return await agent_request("start",**data.model_dump())
+    return await agent_request("start",**data.model_dump(exclude=set() if data.action=="update" else {"approval"}))
 
 
 @app.get("/api/agent/metrics")

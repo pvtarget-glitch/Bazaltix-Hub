@@ -1,5 +1,6 @@
 """Private host-side schedules and job history. Call under the bridge's single job lock."""
 import re
+import json
 import sqlite3
 import time
 from contextlib import closing
@@ -42,6 +43,11 @@ class Store:
                     scheduled INTEGER, started INTEGER, state TEXT, finished INTEGER);
                 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+            if "subject" not in columns:
+                db.execute("ALTER TABLE jobs ADD COLUMN subject TEXT DEFAULT ''")
+            if "result" not in columns:
+                db.execute("ALTER TABLE jobs ADD COLUMN result TEXT DEFAULT '{}'")
             self.interrupted = db.execute(
                 "UPDATE jobs SET state='interrupted',finished=? WHERE state='running'",
                 (int(time.time()),)).rowcount
@@ -53,7 +59,8 @@ class Store:
 
     def recent(self):
         with closing(self.connect()) as db:
-            return [dict(row) for row in db.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20")]
+            return [dict(row, result=json.loads(row["result"]))
+                    for row in db.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20")]
 
     def desktop(self, enabled=None):
         with closing(self.connect()) as db, db:
@@ -77,7 +84,7 @@ class Store:
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute("SELECT * FROM schedules ORDER BY due,action,product")]
 
-    def begin(self, product, action, target, now, slot=None):
+    def begin(self, product, action, target, now, slot=None, subject=""):
         # Commit the next occurrence and the job together before starting a process.
         # A crash can interrupt a job, but must never trigger the same backup twice.
         due = 0
@@ -95,13 +102,13 @@ class Store:
                     return None
                 if action == "backup" and now - due > GRACE:
                     state = "missed"
-            last = db.execute("""INSERT INTO jobs(product,action,target,scheduled,started,state,finished)
-                                 VALUES(?,?,?,?,?,?,?)""",
-                              (product, action, target, due, now, state, now if state == "missed" else None))
+            last = db.execute("""INSERT INTO jobs(product,action,target,scheduled,started,state,finished,subject)
+                                 VALUES(?,?,?,?,?,?,?,?)""",
+                              (product, action, target, due, now, state, now if state == "missed" else None,subject))
             db.execute("DELETE FROM jobs WHERE id <= ?", (last.lastrowid - 20,))
-            return dict(db.execute("SELECT * FROM jobs WHERE id=?", (last.lastrowid,)).fetchone())
+            return dict(db.execute("SELECT * FROM jobs WHERE id=?", (last.lastrowid,)).fetchone(),result={})
 
     def finish(self, job):
         with closing(self.connect()) as db, db:
-            db.execute("UPDATE jobs SET state=?,finished=? WHERE id=?",
-                       (job["state"], job["finished"], job["id"]))
+            db.execute("UPDATE jobs SET state=?,finished=?,result=? WHERE id=?",
+                       (job["state"], job["finished"], json.dumps(job["result"]), job["id"]))

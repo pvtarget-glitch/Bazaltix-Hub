@@ -112,8 +112,9 @@ class Hub(unittest.TestCase):
 
     def test_bad_upgrade_spec(self):
         for spec in ["1.0","2.0"]:
-            source=f'def manifest(): return dict(spec="{spec}")'
-            with patch.object(agent,"call",side_effect=["main","","","abc","def","",source]):
+            source=f'''def manifest(): return dict(id="docs",version="0.1.0",spec="{spec}",api=[],accepts=[],publishes=[])
+def initialize(): db.executescript("CREATE TABLE IF NOT EXISTS templates(id INTEGER);")'''
+            with patch.object(agent,"call",side_effect=["main","","","abc","def","",source,source]):
                 if spec=="1.0":
                     self.assertEqual(agent.check("docs",self.root,"url"),("abc","def"))
                 else:
