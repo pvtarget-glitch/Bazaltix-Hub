@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru" data-bz="hub">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bazaltix Hub</title>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+<img src="/assets/logo.svg" width="34" height="34" alt=""><strong>Bazaltix Hub</strong><small id="version"></small>
+<button id="theme" class="push">☀ Светлая</button><button id="logout" hidden>Выйти</button>
+</div></header>
+<main class="wrap">
+<form class="bz-card" id="login" hidden>
+<h1>Управление приложениями</h1>
+<label>Пароль администратора<input type="password" name="password" required autocomplete="current-password"></label>
+<button class="primary">Войти в Hub</button></form>
+<div id="dash" hidden>
+<div class="row lead"><div><h1>Мои приложения</h1><p id="subtitle"></p></div>
+<button class="push primary" id="refresh">Проверить сейчас</button></div>
+<div class="metrics" id="metrics"></div>
+<nav id="tabs"></nav>
+<p id="info"></p>
+<div id="cards"></div>
+</div></main>
+<dialog class="bz-card" id="detail"><div class="row"><h2 id="heading"></h2><button class="push" id="close" aria-label="Закрыть">✕</button></div><div id="body"></div></dialog>
+<div id="notice" hidden role="status"></div>
+</body></html>

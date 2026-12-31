@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+umask 077
+if [ ! -e .env ]; then
+  password=$(openssl rand -hex 18)
+  (set -C; sed "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$password/" .env.example > .env)
+  printf 'Пароль Hub (сохранён в .env)  %s\n' "$password"
+fi
+mkdir -p reports
+chmod 755 reports
+docker compose up -d --build
+echo "Bazaltix Hub · http://127.0.0.1:$(sed -n 's/^HUB_PORT=//p' .env | head -1)/"
