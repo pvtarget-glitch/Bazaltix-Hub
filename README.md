@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.1.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.2.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Список сервисов, версии, связи и отчёты о проверке резервных копий. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -42,9 +42,33 @@ Hub проверяет только перечисленные адреса пр
 
 Во вкладке «Интеграции» выберите пары для наблюдения. Доступность сервисов и совпадение имён событий не подтверждают передачу данных. Проверьте её тестовым документом или заказом.
 
-## Локальный агент
+## Управление из браузера
 
-Команды выполняются в терминале из каталога Hub под владельцем доверенных локальных репозиториев. Агент не слушает порт. Веб-панель не выполняет команды, не получает ключи от других приложений и читает только небольшие отчёты в reports. Настройка адресов в панели не меняет цель агента. Он работает с соседними папками Bazaltix-CRM, Bazaltix-Forms, Bazaltix-Docs, Bazaltix-Desk, Bazaltix-Portal и Bazaltix-Analytics с официальным HTTPS origin и штатными Compose-проектами. CMS обслуживается своими инструментами.
+Для обновления Hub и запуска агента в том же терминале выполните
+
+```bash
+cd ~/Projects/Bazaltix-Hub
+git pull --ff-only
+./setup.sh --agent
+```
+
+Если панель 0.2.0 уже запущена, достаточно `python3 bridge.py`. Оставьте окно открытым, в панели нажмите «Проверить сейчас». Должна появиться метка «Агент подключён». Для остановки дождитесь окончания операций и нажмите Ctrl+C. Обычный `./setup.sh` по-прежнему запускает только панель. При выключенном агенте работают каталог, проверка доступности, журнал и просмотр отчётов о копиях.
+
+- В карточке отсутствующего продукта нажмите «Установить». В «Подробнее» установленного проекта доступны проверка main, копирование и обновление. Перед запуском подтвердите выбранное действие. Сборка и пароль новой установки выводятся в терминал агента. Успех команды не гарантирует готовность сервиса, проверьте его состояние после запуска.
+- Во вкладке «Интеграции» нажмите «Подключение». Для Forms → Analytics ключ передаётся от браузера через Hub локальному агенту. Он сохраняется в .env Forms. У панели нет собственного хранилища этого ключа. Остальные поддержанные пары перечислены ниже.
+- «Ресурсы» показывает загрузку CPU, использование RAM и размер рабочего слоя контейнеров стандартных Compose-проектов Bazaltix. Образы и тома в этот размер не входят. Свободное место измеряется на разделе с каталогом Hub. Пока вкладка открыта, выборка обновляется каждые 30 секунд.
+- Кнопка «Журнал» в ресурсах запрашивает до 100 последних строк выбранного контейнера. Вывод ограничен по длине. Фильтр скрывает некоторые строки с секретами. Не публикуйте журналы без ручной проверки.
+- «Операции» показывает до 20 задач текущего запуска. Одновременно выполняется одна команда. Для диагностики ошибок смотрите терминал агента. Проверка и восстановление конкретной копии доступны только в CLI.
+
+### Границы доступа
+
+Запускайте только от владельца доверенных проектов, с доступом к локальному Docker Engine. Не используйте удалённый контекст Docker. Не публикуйте Hub в интернете. Любой вошедший администратор при активном агенте может обновлять приложения, смотреть журналы и запускать сборки из официальной main. Используйте отдельный пароль и выключайте агент после обслуживания.
+
+Агент слушает случайный порт на 127.0.0.1. Для каждого запуска OpenSSL создаёт сертификат TLS, агент генерирует случайный ключ. Каталог .agent доступен владельцу, в Hub монтируется только .agent/run для чтения параметров текущего подключения. Не меняйте права родительского каталога и не передавайте session.json другим пользователям. В контейнере нет Docker Socket и исходников агента.
+
+## Локальные команды
+
+Команды выполняются в терминале из каталога Hub под владельцем доверенных локальных репозиториев. Настройка адресов в панели не меняет цель агента. Он работает с соседними папками Bazaltix-CRM, Bazaltix-Forms, Bazaltix-Docs, Bazaltix-Desk, Bazaltix-Portal и Bazaltix-Analytics с официальным HTTPS origin и штатными Compose-проектами. CMS обслуживается своими инструментами.
 
 Примеры независимых команд для Desk
 
@@ -82,7 +106,7 @@ python3 agent.py connect docs forms
 python3 agent.py connect forms analytics
 ```
 
-Первый продукт перезапускается. Агент проверяет наличие сети второго продукта, сохраняет копию первого и меняет его .env. При ошибке запуска он возвращает прежний файл. Существующее подключение заменять вручную. Для Forms → Analytics понадобится [ключ Analytics](https://github.com/pvtarget-glitch/Bazaltix-Analytics/blob/main/INTEGRATIONS.md), вводится в терминале. Для других пар может потребоваться вход в целевой продукт. Остальные связи настраиваются напрямую в приложениях.
+Первый продукт перезапускается. Агент проверяет наличие сети второго продукта, сохраняет копию первого и меняет его .env. При ошибке запуска он возвращает прежний файл. Уже настроенную связь можно изменить вручную в .env. Для Forms → Analytics понадобится [ключ Analytics](https://github.com/pvtarget-glitch/Bazaltix-Analytics/blob/main/INTEGRATIONS.md), при работе через CLI введите его в терминале. Для других пар может потребоваться вход в целевой продукт. Остальные связи настраиваются напрямую в приложениях.
 
 ## Разработка
 
@@ -96,13 +120,15 @@ echo "$ADMIN_PASSWORD"
 python main.py
 ```
 
+Для дополнительной проверки интерфейса установите Playwright в окружение разработки и запустите `python3 tests/browser.py` с установленным Chromium Playwright либо укажите путь к браузеру в CHROMIUM. Тест использует временные Git-репозитории, настоящий локальный TLS-агент и имитацию Docker, не затрагивая рабочие приложения.
+
 При прямом запуске переменные берутся из окружения процесса. Compose читает .env автоматически. [Health](http://127.0.0.1:8140/api/health) · [Foundation](http://127.0.0.1:8140/.well-known/bazaltix.json)
 
 ## English
 
-Bazaltix Hub 0.1.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.2.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
-Use python3 agent.py --help on the host for explicitly requested operations on trusted sibling repositories. Backups contain secrets. SQLite backups briefly stop one service. Restore writes an isolated copy without starting it. CRM uses its own PostgreSQL recovery tool. Updates use main after backup verification. Check compatibility separately before upgrading production systems.
+For browser controls run ./setup.sh --agent and keep the terminal open. The local supervisor uses TLS with a per-run certificate and token on loopback. Keep the .agent directory private. Resources and logs are scoped to standard local projects. Review logs before sharing. Stop the agent with Ctrl+C after tasks finish. Use python3 agent.py --help on the host for explicitly requested operations on trusted sibling repositories. Backups contain secrets. SQLite backups briefly stop one service. Restore writes an isolated copy without starting it. CRM uses its own PostgreSQL recovery tool. Updates use main after backup verification. Check compatibility separately before upgrading production systems.
 
 ## Bazaltix
 

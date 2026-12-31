@@ -157,7 +157,7 @@ def connect(folder,pid,target):
     call(folder,"docker","network","inspect",network)
     fields={prefix+"_NETWORK":network}
     if target=="analytics":
-        secret=getpass.getpass("Ключ Analytics для Forms: ")
+        secret=input() if os.environ.get("BZ_AGENT_PIPE")=="1" else getpass.getpass("Ключ Analytics для Forms: ")
         if not re.fullmatch("[a-f0-9]{64}",secret):
             raise ValueError("Ожидается ключ из 64 символов")
         fields.update(ANALYTICS_URL="http://analytics:8130",ANALYTICS_KEY=secret)

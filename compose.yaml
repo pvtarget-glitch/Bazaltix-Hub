@@ -10,6 +10,7 @@ services:
     volumes:
       - hub_data:/app/data
       - ./reports:/app/reports:ro
+      - ./.agent/run:/app/.agent/run:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.getenv('HUB_PORT','8140')+'/api/health',timeout=3)"]
       interval: 20s

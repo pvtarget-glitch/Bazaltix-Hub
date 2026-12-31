@@ -2,7 +2,7 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
-0.1.0 · Каталог и локальный агент. Следующие задачи — проверка миграций, запуск изолированной копии SQLite и единый вход.
+0.2.0 · Управление через локальный агент, мастер подключений, метрики и журналы Docker. Следующие задачи — проверка миграций, запуск изолированной копии SQLite и единый вход.
 
 - [x] **1.** Реализовать каталог и чтение манифестов без доступа к управлению контейнерами.
 - [ ] **2.** Показывать состояние сервисов и совместимость версий перед обновлением.
@@ -18,7 +18,7 @@
 
 ## English
 
-0.1.0 · Catalog and local agent. Next steps include migration checks, isolated SQLite deployment and optional sign-on.
+0.2.0 · Browser controls, connection wizard, Docker metrics and logs via an optional local agent. Next steps include migration checks, isolated SQLite deployment and optional sign-on.
 
 - [x] **1.** Build the catalog and read manifests without container management privileges.
 - [ ] **2.** Show service health and version compatibility before upgrades.

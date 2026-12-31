@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
 import time
 from collections import deque
 from contextlib import asynccontextmanager, closing
@@ -16,9 +17,9 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -259,6 +260,62 @@ def dashboard(key=Depends(admin)):
         except (ValueError,OSError):
             pass
     return dict(**states,history=history,pairs=PAIRS,links=links,reports=reports,version=VERSION)
+
+
+SESSION=ROOT/".agent"/"run"/"session.json"
+
+
+async def agent_request(op,**kwargs):
+    try:
+        session=json.loads(SESSION.read_text())
+        context=ssl.create_default_context(cadata=session["cert"])
+        stream=asyncio.open_connection("127.0.0.1",session["port"],ssl=context,limit=524288)
+        reader,writer=await asyncio.wait_for(stream,3)
+        try:
+            writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
+            await writer.drain()
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs") else 3))
+        finally:
+            writer.close()
+    except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
+        if op=="status":
+            return dict(connected=False,jobs=[],projects={})
+        raise HTTPException(503,"Агент недоступен. Запустите python3 bridge.py на хосте.")
+    if "error" in res:
+        raise HTTPException(409,res["error"])
+    return dict(connected=True,**res)
+
+
+class Operation(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^(install|backup|check|update|connect)$")
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
+    target: str = Field(default="",max_length=16)
+    secret: str = Field(default="",max_length=64)
+
+
+@app.get("/api/agent")
+async def agent_status(key=Depends(admin)):
+    return await agent_request("status")
+
+
+@app.post("/api/agent")
+async def start(data:Operation,key=Depends(admin)):
+    if data.action=="connect" and data.product+":"+data.target not in PAIRS:
+        raise HTTPException(400,"Неизвестная связь")
+    return await agent_request("start",**data.model_dump())
+
+
+@app.get("/api/agent/metrics")
+async def metrics(key=Depends(admin)):
+    return await agent_request("metrics")
+
+
+@app.get("/api/agent/logs/{product}/{service}")
+async def logs(product:str,service:str,key=Depends(admin)):
+    if product not in PORTS or not re.fullmatch("[a-z]{2,16}",service):
+        raise HTTPException(404)
+    return await agent_request("logs",product=product,service=service)
 
 
 if __name__=="__main__":
