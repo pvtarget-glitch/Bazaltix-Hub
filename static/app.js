@@ -15,7 +15,7 @@ function icon(id){
 }
 const stamp=t=>new Date(t*1000).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const labels={ok:'В сети',partial:'Частично',disabled:'Отключено',warning:'Проверить',offline:'Нет ответа'}
-const tabs={catalog:'Приложения',links:'Интеграции',backups:'Копии',resources:'Ресурсы',operations:'Операции',history:'Журнал'}
+const tabs={catalog:'Приложения',links:'Интеграции',backups:'Копии',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления'}
 const pill=s=>el('span',labels[s],'pill '+s)
 let token=sessionStorage.getItem('hub'),page='catalog',products,data,timer,busy=false
 const name=id=>products[id][0]
@@ -29,7 +29,8 @@ function notice(text){
 window.onunhandledrejection=e=>notice(e.reason?.message||'Ошибка запроса')
 function theme(light){
   document.documentElement.dataset.theme=light?'light':'dark'
-  $('theme').textContent=light?'☾ Тёмная':'☀ Светлая'
+  $('theme').replaceChildren(light?'☾':'☀',el('span',light?' Тёмная':' Светлая'))
+  $('theme').setAttribute('aria-label',light?'Тёмная тема':'Светлая тема')
   localStorage.setItem('hub.theme',light?'light':'dark')
 }
 theme(localStorage.getItem('hub.theme')==='light')
@@ -124,7 +125,14 @@ function render(){
   for(const [text,value] of [['Доступно',active.length+' / '+items.filter(x=>x.url).length],['Манифесты 1.0',items.filter(s=>s.manifest).length],['Требуют проверки',items.filter(s=>s.url&&!online(s)).length],['Копии проверены',Object.values(data.reports).filter(r=>r.backup).length]]){
     const box=el('section','','bz-card');box.append(el('small',text),el('b',value));$('metrics').append(box)
   }
-  $('tabs').replaceChildren(...Object.entries(tabs).map(([id,title])=>button(title,()=>{page=id;render()},page===id?'active':'')))
+  $('tabs').replaceChildren(...Object.entries(tabs).map(([id,title])=>{
+    const tab=button(title,()=>{page=id;render()},page===id?'active':'')
+    if(id==='alerts'){
+      const unread=data.alerts.filter(event=>!event.seen).length
+      if(unread)tab.append(el('span',String(unread),'counter'))
+    }
+    return tab
+  }))
   $('info').textContent=''
   cards.replaceChildren();cards.className=page==='catalog'?'':'list'
   if(page==='catalog'){
@@ -135,6 +143,10 @@ function render(){
       box.append(row,el('h2','Bazaltix '+name(id)),el('p',products[id][2]),link('Дорожная карта',repo(id)+'/blob/main/ROADMAP.md'))
       cards.append(box)
     }
+  }else if(page==='schedule'){
+    scheduleList()
+  }else if(page==='alerts'){
+    alertList()
   }else if(page==='operations'){
     operationList()
   }else if(page==='resources'){
@@ -182,7 +194,8 @@ async function load(force=false){
   try{
     if(!products)products=await (await fetch('/static/products.json')).json()
     if(force)await api('refresh','POST')
-    ;[data,agent]=await Promise.all([api('dashboard'),api('agent')])
+    data=await api('dashboard')
+    agent=data.agent
     $('login').hidden=true;$('dash').hidden=$('logout').hidden=false;render()
   }finally{busy=false;$('refresh').disabled=false}
 }
@@ -190,16 +203,21 @@ $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
 const verbs={install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить'}
-const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка'}
+const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
 const jobTitle=j=>verbs[j.action]+' · '+name(j.product)+(j.target?' → '+name(j.target):'')
 function agentBar(){
   const bar=$('agent'),last=agent.jobs[0]
   bar.replaceChildren(button(agent.connected?'Агент подключён':'Агент выключен',()=>{
     $('heading').textContent='Локальный агент'
-    $('body').replaceChildren(el('p','В терминале на ноутбуке из каталога Bazaltix-Hub запустите агент от имени владельца проектов. Оставьте терминал открытым.'),
-      command('python3 bridge.py'),el('p','После запуска нажмите «Проверить сейчас». Для остановки дождитесь завершения операции и нажмите Ctrl+C. Мониторинг доступности продолжит работать.'))
+    $('body').replaceChildren(el('p','Выполните команду в каталоге Bazaltix-Hub от имени владельца локальных проектов. Одновременно может работать только один агент.'),
+      el('h3','Фоновый запуск при входе в Linux'),
+      el('p','Сначала дождитесь окончания операций и остановите агент в терминале через Ctrl+C.'),
+      command('python3 service.py install'),command('python3 service.py status'),command('python3 service.py stop'),
+      el('h3','Запуск на время работы в терминале'),command('python3 bridge.py'),
+      el('p','После запуска нажмите «Проверить сейчас». При остановке агента расписание приостанавливается. Мониторинг доступности продолжит работать.'))
     $('detail').showModal()
   },'pill '+(agent.connected?'ok':'disabled')))
+  if(agent.connected)bar.append(el('small','v'+agent.version+' · '+(agent.background?'Служба systemd':'Терминал')))
   if(last){
     bar.append(el('small',jobTitle(last)+' · '+outcomes[last.state]))
     bar.append(button('Все операции',()=>{page='operations';render()},'push'))
@@ -260,16 +278,126 @@ function confirmJob(action,product,target=''){
 }
 $('detail').addEventListener('close',()=>{$('body').replaceChildren()})
 function operationList(){
-  $('info').textContent='Последние 20 операций текущего запуска агента. Подробный вывод доступен в его терминале.'
+  $('info').textContent='Последние 20 операций агента. '+(agent.background?'В системный журнал попадают только название проекта, действие и результат.':'Подробный вывод доступен в терминале агента.')
   if(!agent.jobs.length)$('cards').append(el('p',agent.connected?'Операций пока нет':'Для управления запустите агент'))
   for(const job of agent.jobs){
     const row=el('div','','row listrow bz-card')
-    row.append(icon(job.product),el('strong',jobTitle(job)),el('small',stamp(job.started)),
-      el('span',outcomes[job.state],'push pill '+({running:'partial',error:'warning',done:'ok'})[job.state]))
-    if(job.state==='error')row.append(el('p','Откройте терминал агента и проверьте причину перед повтором.'))
+    row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
+      el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
+    if(job.state==='error')row.append(el('p',agent.background?'Проверьте папку проекта, доступ к Docker и Git. Для диагностики используйте CLI в терминале.':'Проверьте причину в терминале агента перед повтором.'))
+    if(job.state==='missed')row.append(el('p','Опоздание больше 15 минут. Создайте копию вручную в удобное время.'))
+    if(job.state==='interrupted')row.append(el('p','Агент перезапустился во время операции. Проверьте состояние приложения.'))
     if(job.state==='done'&&job.action==='connect')row.append(el('p','Отправьте пробные данные и проверьте их в целевом приложении.'))
     if(job.state==='done'&&['update','install'].includes(job.action))row.append(el('p','Проверьте состояние и версию после запуска контейнеров.'))
     $('cards').append(row)
+  }
+}
+const days=['Каждый день','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье']
+const tasks={backup:'Резервная копия',check:'Проверка обновлений'}
+function scheduleList(){
+  const cards=$('cards'),slots=agent.schedules
+  if(!slots){
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.3.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    cards.append(command('python3 service.py install'))
+    return
+  }
+  $('info').textContent='Время на компьютере с агентом · '+agent.zone+'. Задачи выполняются по одной. Проверка GitHub не устанавливает обновления.'
+  const selected=Object.keys(agent.projects).filter(id=>agent.projects[id]==='local'||slots.some(s=>s.product===id))
+  if(!selected.length){
+    cards.append(el('p','Установите хотя бы один проект рядом с Hub. Настроить расписание можно только для локальных приложений.'))
+    return
+  }
+  if(!agent.background)cards.append(el('p','Агент работает в терминале. Для запуска по расписанию оставьте его открытым или подключите службу systemd.','hint'))
+  for(const id of selected){
+    const row=el('section','','bz-card plan'),title=el('div','','row')
+    const local=agent.projects[id]==='local'
+    title.append(icon(id),el('strong',name(id)))
+    if(!local)title.append(el('small','Проверьте папку проекта','problem'))
+    row.append(title)
+    for(const [action,label] of Object.entries(tasks)){
+      const slot=slots.find(s=>s.product===id&&s.action===action)
+      const block=el('div','','plan-task'),copy=el('div')
+      copy.append(el('small',label),el('b',slot?days[slot.day+1]+' · '+slot.clock:'Выключено',slot?'enabled':''))
+      if(slot)copy.append(el('small','Ближайший запуск · '+stamp(slot.due)))
+      block.append(copy)
+      if(local||slot){
+        const edit=button(slot?'Изменить':'Настроить',()=>editSchedule(id,action,slot,local),'push')
+        edit.setAttribute('aria-label',edit.textContent+' · '+name(id)+' · '+label)
+        block.append(edit)
+      }
+      row.append(block)
+    }
+    cards.append(row)
+  }
+}
+function editSchedule(product,action,slot,local){
+  const body=$('body'),backup=action==='backup'
+  $('heading').textContent=name(product)+' · '+tasks[action]
+  const form=el('form'),fields=el('div','','plan-fields')
+  const select=el('select'),clock=el('input')
+  days.forEach((text,i)=>select.add(new Option(text,String(i-1))))
+  select.value=String(slot?.day??-1)
+  clock.type='time';clock.required=true;clock.value=slot?.clock||(backup?'03:00':'10:00')
+  const repeat=el('label','Повторять'),time=el('label','Время')
+  repeat.append(select);time.append(clock);fields.append(repeat,time)
+  body.replaceChildren(el('p','Часовой пояс агента · '+agent.zone))
+  if(backup){
+    body.append(el('p',product==='crm'?'Для проверки дампа PostgreSQL будет создана временная база. Проверьте свободное место.':'Во время копирования контейнер '+name(product)+' ненадолго остановится. Выберите время с низкой нагрузкой.'),
+      el('p','Если опоздание превысит 15 минут, агент пропустит копию и сообщит об этом. Копии в ~/bazaltix-backups могут содержать секреты. Старые копии автоматически не удаляются.'))
+  }else{
+    body.append(el('p','Агент сравнит локальную ветку main с GitHub и сообщит о новых изменениях. После сна пропущенная проверка выполнится один раз.'))
+  }
+  const save=el('button',slot?'Сохранить':'Включить расписание','primary'),error=el('p','','problem')
+  const remove=button('Отключить',()=>submit(false))
+  remove.type='button'
+  if(local)form.append(fields,save)
+  else form.append(el('p','Папка проекта недоступна. Можно отключить задание.'))
+  if(slot)form.append(remove)
+  form.append(error)
+  body.append(form)
+  async function submit(enabled){
+    if(save.disabled)return
+    remove.disabled=save.disabled=true
+    try{
+      const payload={product,action,day:enabled?Number(select.value):slot.day,clock:enabled?clock.value:slot.clock,enabled}
+      const result=await api('agent/schedule','PUT',payload)
+      agent.schedules=result.schedules
+      $('detail').close();render()
+      notice(enabled?'Расписание сохранено':'Задание отключено')
+    }catch(err){error.textContent=err.message;remove.disabled=save.disabled=false}
+  }
+  form.onsubmit=e=>{e.preventDefault();submit(true)}
+  $('detail').showModal()
+}
+function alertList(){
+  const cards=$('cards'),events=data.alerts
+  $('info').textContent='Последние 100 уведомлений. Hub сообщает о сбое после двух неудачных проверок ранее доступного приложения и отмечает восстановление.'
+  const bar=el('div','','row alert-tools')
+  if(agent.canNotify||agent.desktop){
+    bar.append(button(agent.desktop?'Отключить уведомления Linux':'Включить уведомления Linux',async()=>{
+      const result=await api('agent/desktop','PUT',{enabled:!agent.desktop})
+      agent.desktop=result.desktop;render()
+      notice(agent.desktop?'Уведомления Linux включены':'Оповещения останутся в Hub')
+    }))
+    bar.append(el('small','Для активного сеанса на компьютере с агентом'))
+  }else{
+    bar.append(el('small',agent.connected?'Для уведомлений Linux нужны агент 0.3.0 и notify-send.':'Для уведомлений Linux подключите агент.'))
+  }
+  if(events.some(e=>!e.seen))bar.append(button('Отметить все прочитанными',async()=>{
+    await api('alerts/read/'+events[0].id,'POST')
+    for(const event of events)event.seen=1
+    render()
+  },'push'))
+  cards.append(bar)
+  if(!events.length)cards.append(el('p','Уведомлений пока нет'))
+  for(const e of events){
+    const text={offline:'Сервис недоступен',recovered:'Сервис снова доступен',update:'В main есть изменения',
+      missed:'Копия пропущена из-за опоздания',error:'Ошибка операции',interrupted:'Операция прервана'}[e.kind]
+    const row=el('div','','row listrow bz-card'+(e.seen?'':' unread'))
+    row.append(icon(e.product),el('strong',name(e.product)),el('span',text,'pill '+({recovered:'ok',update:'partial'}[e.kind]||'warning')))
+    if(e.action&&e.kind!=='missed')row.append(el('small',tasks[e.action]||verbs[e.action]))
+    row.append(el('small',stamp(e.at),'push'),button('Подробнее',()=>details(find(e.product))))
+    cards.append(row)
   }
 }
 async function logView(item){

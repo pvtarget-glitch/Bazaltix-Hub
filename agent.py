@@ -27,6 +27,7 @@ TABLES=dict(forms="forms",docs="templates",desk="tickets",portal="clients",analy
 def call(folder,*args,capture=True):
     mask=0o022 if args[0]=="git" else 0o077
     result=subprocess.run(args,cwd=folder,check=True,text=True,umask=mask,
+                          timeout=120 if args[:2]==("git","fetch") else None,
                           stdout=subprocess.PIPE if capture else None)
     if capture:
         return result.stdout.strip()
@@ -242,5 +243,5 @@ if __name__=="__main__":
         with (ROOT/".agent.lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             main()
-    except (ValueError,OSError,sqlite3.Error,subprocess.CalledProcessError,KeyError) as error:
+    except (ValueError,OSError,sqlite3.Error,subprocess.SubprocessError,KeyError) as error:
         sys.exit(str(error))

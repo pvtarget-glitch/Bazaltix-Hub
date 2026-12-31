@@ -5,7 +5,9 @@ import os
 import re
 import shutil
 import secrets
+import signal
 import socketserver
+import sqlite3
 import ssl
 import tempfile
 import subprocess as sp
@@ -15,6 +17,7 @@ import time
 from pathlib import Path
 
 import agent
+import automation
 
 ROOT=Path(__file__).resolve().parent
 RUNTIME=ROOT/".agent"/"run"
@@ -22,7 +25,38 @@ SERVICES={k:{k} for k in agent.NAMES}
 SERVICES.update(crm={"api","web","db","redis","init"},docs={"docs","converter"})
 LOCK=threading.Lock()
 JOBS=[]
+STORE=None
+WORKER=None
+BACKGROUND=os.environ.get("BZ_HUB_SERVICE")=="1"
 ACTIONS=("install","check","backup","update","connect")
+
+
+def desktop_message(title,text):
+    try:
+        sp.run(["notify-send","--app-name=Bazaltix Hub",title,text],check=True,
+               stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=2)
+        return True
+    except (OSError,sp.SubprocessError):
+        return False
+
+
+def notify(product, text):
+    """Only locally generated messages. Never pass job output or credentials."""
+    if STORE.desktop():
+        title="Bazaltix Hub · "+("CMS" if product=="cms" else agent.NAMES[product])
+        desktop_message(title,text)
+
+
+def announce(job):
+    state=job["state"]
+    if BACKGROUND:
+        print(job["product"],job["action"],state,flush=True)
+    if state=="missed":
+        notify(job["product"],"Пропущено время резервного копирования")
+    elif state in ("interrupted","error"):
+        label=dict(check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+                   install="Установка",update="Обновление")[job["action"]]
+        notify(job["product"],label+" · проверьте операцию в Hub")
 
 
 def docker(*args):
@@ -91,9 +125,11 @@ def execute(job,secret):
         args.append(job["target"])
     state="error"
     try:
-        # Output (including setup passwords) stays in the operator's terminal.
+        # A product's setup script may print its password. Never send it to journald.
         env=dict(os.environ,GIT_TERMINAL_PROMPT="0",BZ_AGENT_PIPE="1")
-        proc=sp.run(args,cwd=ROOT,input=secret+"\n",text=True,env=env)
+        output=sp.DEVNULL if BACKGROUND else None
+        proc=sp.run(args,cwd=ROOT,input=secret+"\n",text=True,env=env,
+                    stdout=output,stderr=output,start_new_session=True)
         if proc.returncode==0:
             state="done"
     except OSError:
@@ -101,6 +137,37 @@ def execute(job,secret):
     finally:
         with LOCK:
             job.update(state=state,finished=int(time.time()))
+            STORE.finish(job)
+        announce(job)
+
+
+def launch(pid,action,target="",secret="",slot=None,now=None):
+    """Caller holds LOCK. All interactive and scheduled work uses this queue."""
+    global WORKER
+    if JOBS and JOBS[0]["state"]=="running":
+        return {"error":"Дождитесь окончания предыдущей операции"}
+    job=STORE.begin(pid,action,target,int(time.time()) if now is None else now,slot)
+    if not job:
+        return {}
+    JOBS.insert(0,job)
+    del JOBS[20:]
+    if job["state"]=="running":
+        WORKER=threading.Thread(target=execute,args=(job,secret),daemon=False)
+        WORKER.start()
+    return dict(job=job.copy())
+
+
+def tick(now):
+    with LOCK:
+        if JOBS and JOBS[0]["state"]=="running":
+            return
+        slots=STORE.schedules()
+        if not slots or slots[0]["due"]>now:
+            return
+        slot=slots[0]
+        job=launch(slot["product"],slot["action"],slot=slot,now=now).get("job")
+    if job and job["state"]=="missed":
+        announce(job)
 
 
 def dispatch(msg):
@@ -108,10 +175,33 @@ def dispatch(msg):
         raise ValueError()
     if msg=={"op":"status"}:
         with LOCK:
-            return dict(version="0.2.0",jobs=[j.copy() for j in JOBS],
+            return dict(version="0.3.0",jobs=[j.copy() for j in JOBS],
+                        schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
+                        background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
     if msg=={"op":"metrics"}:
         return metrics()
+    if msg.get("op")=="desktop" and set(msg)=={"op","enabled"}:
+        if type(msg["enabled"]) is not bool:
+            raise ValueError()
+        if msg["enabled"] and not desktop_message("Bazaltix Hub","Уведомления Linux включены"):
+            return {"error":"Не удалось отправить уведомление. Проверьте notify-send и графический сеанс."}
+        return dict(desktop=STORE.desktop(msg["enabled"]))
+    if msg.get("op")=="incident" and set(msg)=={"op","product","kind"}:
+        texts={"offline":"Сервис недоступен. Проверьте его в Hub",
+               "recovered":"Сервис снова доступен","update":"В main есть изменения"}
+        if msg["kind"] not in texts or msg["product"] not in (*agent.NAMES,"cms"):
+            raise ValueError()
+        notify(msg["product"],texts[msg["kind"]])
+        return {}
+    if msg.get("op")=="schedule" and set(msg)=={"op","product","action","day","clock","enabled"}:
+        pid=msg["product"]
+        automation.validate(pid,msg["action"],msg["day"],msg["clock"])
+        if msg["enabled"] and install_state(pid)!="local":
+            return {"error":"Проверьте папку проекта рядом с Hub"}
+        with LOCK:
+            STORE.configure(pid,msg["action"],msg["day"],msg["clock"],msg["enabled"],int(time.time()))
+            return dict(schedules=STORE.schedules())
     if not all(isinstance(v,str) for v in msg.values()):
         raise ValueError()
     pid=msg.get("product")
@@ -131,13 +221,7 @@ def dispatch(msg):
     if install_state(pid)!=("absent" if action=="install" else "local"):
         return {"error":"Проверьте папку проекта рядом с Hub"}
     with LOCK:
-        if JOBS and JOBS[0]["state"]=="running":
-            return {"error":"Дождитесь окончания предыдущей операции"}
-        job=dict(product=pid,action=action,target=target,started=int(time.time()),state="running")
-        JOBS.insert(0,job)
-        del JOBS[20:]
-        threading.Thread(target=execute,args=(job,secret),daemon=False).start()
-        return dict(job=job.copy())
+        return launch(pid,action,target,secret)
 
 
 class Handler(socketserver.BaseRequestHandler):
@@ -159,6 +243,8 @@ class Handler(socketserver.BaseRequestHandler):
                     answer=dispatch(msg)
                 except (ValueError,TypeError):
                     answer={"error":"Недопустимый запрос к агенту"}
+                except sqlite3.Error:
+                    answer={"error":"Проверьте место на диске и каталог .agent"}
                 except (OSError,sp.SubprocessError):
                     answer={"error":"Не удалось получить данные Docker. Проверьте запуск и права пользователя."}
                 conn.sendall(json.dumps(answer,ensure_ascii=False).encode()+b"\n")
@@ -167,6 +253,7 @@ class Handler(socketserver.BaseRequestHandler):
 
 
 def serve():
+    global STORE,JOBS
     os.umask(0o077)
     for path,mode in ((RUNTIME.parent,0o700),(RUNTIME,0o755)):
         path.mkdir(exist_ok=True)
@@ -179,6 +266,13 @@ def serve():
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             sys.exit("Агент уже запущен")
+        STORE=automation.Store(RUNTIME.parent/"automation.sqlite")
+        JOBS=STORE.recent()
+        if STORE.interrupted and JOBS:
+            announce(JOBS[0])
+        stopping=threading.Event()
+        for sig in (signal.SIGTERM,signal.SIGINT):
+            signal.signal(sig,lambda *_: stopping.set())
         with socketserver.ThreadingTCPServer(("127.0.0.1",0),Handler) as server:
             server.tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             server.token=secrets.token_hex(32)
@@ -193,13 +287,19 @@ def serve():
                 info.write_text(json.dumps(data))
                 info.chmod(0o644)
                 info.replace(config)
-            print("Bazaltix Hub · локальный агент запущен. Для остановки нажмите Ctrl+C.",flush=True)
+            print("Bazaltix Hub · локальный агент запущен.",flush=True)
+            server.timeout=0.5
+            next_tick=0
             try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
+                while not stopping.is_set():
+                    if time.monotonic()>=next_tick:
+                        tick(int(time.time()))
+                        next_tick=time.monotonic()+10
+                    server.handle_request()
             finally:
                 config.unlink(missing_ok=True)
+        if WORKER:
+            WORKER.join()
 
 
 if __name__=="__main__":

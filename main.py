@@ -14,12 +14,12 @@ from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -118,14 +118,97 @@ async def limited(client,pid):
         return dict(id=pid,url=url,status="offline",version="",reason="Тайм-аут",manifest=None)
 
 
+def alert(db,now,pid,kind,action=""):
+    db.execute("INSERT INTO alerts(at,product,kind,action) VALUES(?,?,?,?)",(now,pid,kind,action))
+    db.execute("DELETE FROM alerts WHERE id <= last_insert_rowid()-100")
+
+
+def observe(db,row,now,maintenance):
+    """Only alert after a healthy baseline and a second failed sample at least 30s later."""
+    pid,url,status=row["id"],row["url"],row["status"]
+    db.execute("DELETE FROM watch WHERE product=? AND url<>?",(pid,url))
+    old=db.execute("SELECT failed,notified FROM watch WHERE product=?",(pid,)).fetchone()
+    if status in ("ok","partial"):
+        db.execute("INSERT OR REPLACE INTO watch VALUES(?,?,NULL,0)",(pid,url))
+        if old and old[1]:
+            return "recovered"
+    elif old and status in ("warning","offline") and not old[1]:
+        if maintenance or old[0] is None:
+            db.execute("UPDATE watch SET failed=? WHERE product=?",(None if maintenance else now,pid))
+        elif now-old[0]>=30:
+            db.execute("UPDATE watch SET notified=1 WHERE product=?",(pid,))
+            return "offline"
+
+
+def read_reports():
+    reports={}
+    for pid in PORTS:
+        try:
+            data=json.loads((REPORTS/(pid+".json")).read_text())
+            if isinstance(data,dict):
+                reports[pid]=data
+        except (ValueError,OSError):
+            pass
+    return reports
+
+
+def collect(db,agent,reports):
+    """Deduplicate events across monitor ticks, browser tabs and Hub restarts."""
+    messages=[]
+    cursor=dict(db.execute("SELECT name,value FROM cursors"))
+    # Keep two windows of agent IDs. An older response can arrive after a newer one.
+    seen=json.loads(cursor.get("jobs","[]"))
+    changed=False
+    for job in reversed(agent["jobs"]):
+        if not job.get("id") or not job.get("finished"):
+            continue
+        marker=f"{job['id']}-{job['started']}"
+        if marker in seen:
+            continue
+        seen.append(marker)
+        changed=True
+        if job["state"] in ("error","interrupted","missed"):
+            alert(db,job["finished"],job["product"],job["state"],job["action"])
+    if changed:
+        db.execute("INSERT OR REPLACE INTO cursors VALUES('jobs',?)",(json.dumps(seen[-40:]),))
+    for pid,r in reports.items():
+        if any(j["product"]==pid and j["state"]=="running" and j["action"]=="update" for j in agent["jobs"]):
+            continue
+        tip=r.get("tip")
+        if not (r.get("compatible") and isinstance(r.get("checked"),int) and
+                isinstance(tip,str) and re.fullmatch("[a-f0-9]{10}",tip)):
+            continue
+        if cursor.get(pid)!=tip:
+            db.execute("INSERT OR REPLACE INTO cursors VALUES(?,?)",(pid,tip))
+            if r.get("head")!=tip:
+                alert(db,r["checked"],pid,"update")
+                messages.append((pid,"update"))
+    return messages
+
+
+async def send_desktop(messages):
+    for pid,kind in messages:
+        try:
+            await agent_request("incident",product=pid,kind=kind)
+        except HTTPException:
+            pass  # The in-panel event is already durable.
+
+
 async def refresh():
     async with lock:
         async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
-            results = await asyncio.gather(*(limited(client,p) for p in PORTS))
+            agent,*results = await asyncio.gather(agent_request("status"),*(limited(client,p) for p in PORTS))
+        maintenance={j["product"] for j in agent["jobs"] if j["state"]=="running"
+                     and j["action"] in ("backup","update","connect")}
         now = int(time.time())
         with closing(sqlite3.connect(DB)) as db, db:
+            messages=collect(db,agent,read_reports())
             for row in results:
                 pid = row["id"]
+                kind=observe(db,row,now,pid in maintenance)
+                if kind:
+                    alert(db,now,pid,kind)
+                    messages.append((pid,kind))
                 old = db.execute("SELECT status,version,url FROM current WHERE id=?",(pid,)).fetchone()
                 new = (row["status"],row["version"],row["url"])
                 if old!=new:
@@ -133,6 +216,8 @@ async def refresh():
                     db.execute("INSERT OR REPLACE INTO current VALUES(?,?,?,?)",(pid,*new))
             db.execute("DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 500)")
         states.update(time=now,items=results)
+        if messages and agent.get("desktop"):
+            await send_desktop(messages)
 
 
 async def monitor():
@@ -154,6 +239,11 @@ async def lifespan(app):
         CREATE TABLE IF NOT EXISTS current(id TEXT PRIMARY KEY,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS history(at INTEGER,id TEXT,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS links(pair TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS watch(product TEXT PRIMARY KEY,url TEXT,failed INTEGER,notified INTEGER);
+        INSERT OR IGNORE INTO watch SELECT id,url,NULL,0 FROM current WHERE status IN ('ok','partial');
+        CREATE TABLE IF NOT EXISTS cursors(name TEXT PRIMARY KEY,value TEXT);
+        CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER,product TEXT,
+                                         kind TEXT,action TEXT,seen INTEGER DEFAULT 0);
         """)
     await refresh()
     task=asyncio.create_task(monitor())
@@ -245,21 +335,27 @@ async def force(key=Depends(admin)):
     return {}
 
 
+@app.post("/api/alerts/read/{through}")
+def mark_read(through:int,key=Depends(admin)):
+    with closing(sqlite3.connect(DB)) as db,db:
+        db.execute("UPDATE alerts SET seen=1 WHERE id<=?",(max(0,min(through,2**63-1)),))
+    return {}
+
+
 @app.get("/api/dashboard")
-def dashboard(key=Depends(admin)):
-    with closing(sqlite3.connect(DB)) as db:
+async def dashboard(tasks:BackgroundTasks,key=Depends(admin)):
+    agent=await agent_request("status")
+    reports=read_reports()
+    with closing(sqlite3.connect(DB)) as db,db:
+        messages=collect(db,agent,reports)
         db.row_factory=sqlite3.Row
         history=list(map(dict,db.execute("SELECT * FROM history ORDER BY rowid DESC LIMIT 50")))
         links=[row[0] for row in db.execute("SELECT pair FROM links")]
-    reports={}
-    for pid in PORTS:
-        try:
-            data=json.loads((REPORTS/(pid+".json")).read_text())
-            if isinstance(data,dict):
-                reports[pid]=data
-        except (ValueError,OSError):
-            pass
-    return dict(**states,history=history,pairs=PAIRS,links=links,reports=reports,version=VERSION)
+        alerts=list(map(dict,db.execute("SELECT * FROM alerts ORDER BY id DESC")))
+    if messages and agent.get("desktop"):
+        tasks.add_task(send_desktop,messages)
+    return dict(**states,history=history,pairs=PAIRS,links=links,reports=reports,version=VERSION,
+                agent=agent,alerts=alerts)
 
 
 SESSION=ROOT/".agent"/"run"/"session.json"
@@ -281,6 +377,8 @@ async def agent_request(op,**kwargs):
         if op=="status":
             return dict(connected=False,jobs=[],projects={})
         raise HTTPException(503,"Агент недоступен. Запустите python3 bridge.py на хосте.")
+    if op=="status" and ("error" in res or not isinstance(res.get("jobs"),list)):
+        return dict(connected=False,jobs=[],projects={})
     if "error" in res:
         raise HTTPException(409,res["error"])
     return dict(connected=True,**res)
@@ -292,6 +390,28 @@ class Operation(BaseModel):
     product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
     target: str = Field(default="",max_length=16)
     secret: str = Field(default="",max_length=64)
+
+
+class Preference(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    enabled: bool
+
+
+class Schedule(Preference):
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
+    action: str = Field(pattern=r"^(backup|check)$")
+    day: int = Field(ge=-1,le=6)
+    clock: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+@app.put("/api/agent/schedule")
+async def schedule(data:Schedule,key=Depends(admin)):
+    return await agent_request("schedule",**data.model_dump())
+
+
+@app.put("/api/agent/desktop")
+async def desktop(data:Preference,key=Depends(admin)):
+    return await agent_request("desktop",**data.model_dump())
 
 
 @app.get("/api/agent")

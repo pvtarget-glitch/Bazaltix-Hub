@@ -1,8 +1,10 @@
 """Linux smoke test. Uses local Git fixtures and a fake Docker executable only."""
+import json
 import os
 import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess as sp
 import sys
 import tempfile
@@ -25,12 +27,13 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bridge.py","agent.py","main.py"):
+    for name in ("bridge.py","agent.py","main.py","automation.py"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
     tools=root/"bin"
     tools.mkdir()
+    executable(tools/"notify-send",'echo "$@" >> "$HOME/notifications"\n')
     executable(tools/"docker",r'''
 case "$1" in
  ps) echo '123456789abc|bazaltix-forms|forms|running|32kB (virtual 101MB)' ;;
@@ -123,6 +126,79 @@ esac
     a.locator("pre").filter(has_text="Data ready").wait_for()
     assert "private-value" not in a.locator("pre").inner_text()
     a.click("#close")
+    tab("Уведомления")
+    a.get_by_text("Включить уведомления Linux",exact=True).click()
+    a.get_by_text("Отключить уведомления Linux",exact=True).wait_for()
+    tab("Расписание")
+    plans=a.locator(".plan").filter(has_text="Forms")
+    for i,clock in enumerate(("02:30","10:00")):
+        plans.locator("button").nth(i).click()
+        a.select_option("#body select","3")
+        a.fill("#body input",clock)
+        a.get_by_text("Включить расписание",exact=True).click()
+        plans.get_by_text("Четверг · "+clock,exact=True).wait_for()
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    bridge.terminate()
+    bridge.wait()
+    # Simulate a sleeping host. A late backup must never stop the service on wake.
+    state=hub/".agent"/"automation.sqlite"
+    db=sqlite3.connect(state)
+    with db:
+        db.execute("UPDATE schedules SET due=?",(int(time.time())-3600,))
+    db.close()
+    (fixture/"later").touch()
+    commit()
+    bridge=start("bridge.py")
+    for _ in range(150):
+        if "Пропущено" in (root/"notifications").read_text():
+            break
+        time.sleep(.1)
+    assert "Пропущено" in (root/"notifications").read_text()
+    for _ in range(160):
+        info=json.loads((hub/"reports/forms.json").read_text())
+        if info["head"]!=info["tip"]:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError("The scheduled check did not run")
+    assert not (forms/"later").exists()
+    assert len(list((root/"bazaltix-backups").glob("forms-*/manifest.json")))==2
+    a.click("#refresh")
+    a.locator("#tabs .counter").filter(has_text="2").wait_for()
+    a.locator("#tabs button").filter(has_text="Уведомления").click()
+    a.get_by_text("Копия пропущена из-за опоздания").wait_for()
+    a.get_by_text("В main есть изменения").wait_for()
+    assert "В main есть изменения" in (root/"notifications").read_text()
+    a.get_by_text("Отметить все прочитанными").click()
+    a.locator("#tabs .counter").wait_for(state="detached")
+    a.reload()
+    a.get_by_text("Агент подключён",exact=True).wait_for()
+    assert a.locator("#tabs .counter").count()==0
+    tab("Расписание")
+    plans.get_by_text("Четверг · 02:30",exact=True).wait_for()
+    # A backup due just before startup does run and is verified by agent.py.
+    bridge.terminate()
+    bridge.wait()
+    db=sqlite3.connect(state)
+    with db:
+        db.execute("UPDATE schedules SET due=? WHERE action='backup'",(int(time.time())-30,))
+    db.close()
+    bridge=start("bridge.py")
+    for _ in range(100):
+        db=sqlite3.connect(state)
+        result=db.execute("SELECT action,state FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
+        db.close()
+        if result==("backup","done"):
+            break
+        time.sleep(.1)
+    assert result==("backup","done")
+    assert len(list((root/"bazaltix-backups").glob("forms-*/manifest.json")))==3
+    a.click("#refresh")
+    a.locator("#agent").get_by_text("Создать копию · Forms · Готово",exact=True).wait_for()
+    plans.locator("button").first.click()
+    a.get_by_text("Отключить",exact=True).click()
+    plans.get_by_text("Выключено",exact=True).wait_for()
+    assert secret not in a.content()
     bridge.terminate()
     bridge.wait()
     a.click("#refresh")
