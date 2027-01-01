@@ -1,6 +1,6 @@
 'use strict'
 // The grid and perimeter paths keep every supported route clear of all other cards.
-const grid=['hub','portal','monitor','flow','docs','crm','desk','cms','forms','analytics']
+const grid=['hub','portal','monitor','flow','notify','docs','crm','desk','cms','forms','analytics']
 const mapState={node:'',pair:'',mode:'all',pick:false}
 let observer,routeScroll=0
 function disconnectMap(){
@@ -73,7 +73,7 @@ function drawMap(surface,svg,pairs){
     let d
     if(pair==='flow:forms'){
       const x=base.width-6,y=t.y-t.h-16
-      d='M '+(s.x+s.w*.7)+' '+(s.y+s.h)+' V '+(s.y+s.h+14)+' H '+x+' V '+y+' H '+(t.x+t.w*.82)+' V '+(t.y-t.h)
+      d='M '+(s.x+s.w*.95)+' '+(s.y+s.h)+' V '+(s.y+s.h+14)+' H '+x+' V '+y+' H '+(t.x+t.w*.82)+' V '+(t.y-t.h)
     }else if(pair==='cms:analytics'){
       const y=base.height-15
       d='M '+s.x+' '+(s.y+s.h)+' V '+(y-10)+' q 0 10 10 10 H '+(t.x-10)+' q 10 0 10 -10 V '+(t.y+t.h)
@@ -90,6 +90,7 @@ function drawMap(surface,svg,pairs){
     const group=svgTag('g',{'class':'edge '+edgeState(pair),'data-pair':pair})
     const path=svgTag('path',{d,'class':'edge-stroke'})
     const hit=svgTag('path',{d,'class':'edge-hit'})
+    if(pair==="flow:forms")hit.setAttribute("style","stroke-width:6px")
     const title=svgTag('title',{})
     title.textContent=routeName(pair)+' · '+recipes[pair][0]
     group.append(title,path,hit);svg.append(group)

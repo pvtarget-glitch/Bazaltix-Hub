@@ -115,8 +115,8 @@ def initialize():
         a.click("#body form button")
         a.locator("#cards .listrow").first.get_by_text("Готово",exact=True).wait_for()
     a.locator(".edge").first.wait_for(state="attached")
-    assert a.locator(".map-node").count()==10
-    assert a.locator(".edge").count()==15
+    assert a.locator(".map-node").count()==11
+    assert a.locator(".edge").count()==16
     assert a.evaluate("document.documentElement.scrollWidth")<=375
     a.locator(".edge[data-pair='forms:crm'] circle").click()
     a.locator(".map-panel").get_by_text("Диагностика").click()
@@ -161,7 +161,7 @@ def initialize():
     a.locator("#cards .listrow").first.get_by_text("Проверено на копии",exact=False).wait_for()
     assert (forms/"updated").exists() and list((root/"bazaltix-backups").glob("forms-*/manifest.json"))
     tab("Интеграции")
-    assert a.locator(".pair-card").count()==15
+    assert a.locator(".pair-card").count()==16
     a.locator(".pair-card").filter(has_text="Заявки в заказы").get_by_text("Диагностика",exact=True).click()
     a.get_by_text("Тест доставки",exact=True).click()
     a.get_by_text("Отправить тест",exact=True).click()

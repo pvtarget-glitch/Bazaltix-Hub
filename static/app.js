@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.14.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.15.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -252,8 +252,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.14.0'){
-      body.append(el('p','Перезапустите агент версии 0.14.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.15.0'){
+      body.append(el('p','Перезапустите агент версии 0.15.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -278,8 +278,9 @@ function confirmJob(action,product,target=''){
     if(product==='flow'){
       const help={forms:'Forms 0.7.0. Разрешите передачу новых ответов в редакторе конкретной анкеты и опубликуйте её.',
         desk:'Для чтения нужен Desk 0.6.1. Для создания обращений нужен Desk 0.7.0 и отдельное разрешение ниже.',
+        notify:'Агент настроит общий ключ. Затем в Notify создайте правило для источника Flow.',
         crm:'Создайте в CRM отдельный ключ flow с единственным правом orders:create. Агент проверит права через API.'}
-      body.append(el('h3','2. Подключите Flow к '+name(target)),el('p',help[target]+' Нужен Flow 0.4.0. Агент сохранит настройки, перезапустит изменённые приложения и проверит доступ. Уже заданные ключи сохранятся.'))
+      body.append(el('h3','2. Подключите Flow к '+name(target)),el('p',help[target]+' Нужен Flow 0.5.0. Агент сохранит настройки, перезапустит изменённые приложения и проверит доступ. Уже заданные ключи сохранятся.'))
     }
     else if(product==='monitor')body.append(el('h3','2. Подключите Monitor к Desk'),el('p','Нужны Monitor 0.2.0 и Desk 0.6.0 или новее. Агент сохранит копии настроек, создаст отдельный ключ, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
     else body.append(el('h3','2. Подключите локальную сеть'),el('p','Нужны стандартные сети Docker Compose. Агент проверит сеть назначения, сохранит копию, обновит .env и перезапустит '+name(product)+'. Существующее подключение сохранится без изменений.'))
@@ -372,7 +373,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.14.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.15.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

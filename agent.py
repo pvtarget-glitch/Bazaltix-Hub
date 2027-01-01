@@ -21,9 +21,9 @@ import vault
 
 ROOT=Path(__file__).resolve().parent
 BACKUPS=Path.home()/"bazaltix-backups"
-NAMES={n.lower():n for n in ("CRM","Forms","Docs","Desk","Portal","Analytics","Monitor","Flow")}
-DBS=dict(forms="forms.db",docs="docs.sqlite",desk="desk.sqlite",portal="portal.sqlite",analytics="analytics.sqlite",monitor="monitor.sqlite",flow="flow.sqlite")
-TABLES=dict(forms="forms",docs="templates",desk="tickets",portal="clients",analytics="sites",monitor="monitors",flow="rules")
+NAMES={n.lower():n for n in ("CRM","Forms","Docs","Desk","Portal","Analytics","Monitor","Flow","Notify")}
+DBS=dict(forms="forms.db",docs="docs.sqlite",desk="desk.sqlite",portal="portal.sqlite",analytics="analytics.sqlite",monitor="monitor.sqlite",flow="flow.sqlite",notify="notify.sqlite")
+TABLES=dict(forms="forms",docs="templates",desk="tickets",portal="clients",analytics="sites",monitor="monitors",flow="rules",notify="rules")
 
 
 def storage():

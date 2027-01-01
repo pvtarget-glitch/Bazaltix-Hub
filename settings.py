@@ -10,7 +10,7 @@ import agent
 import pair
 import pairing
 
-PORTS=dict(crm=8080,forms=8090,docs=8100,desk=8110,portal=8120,analytics=8130,monitor=8150,flow=8160)
+PORTS=dict(crm=8080,forms=8090,docs=8100,desk=8110,portal=8120,analytics=8130,monitor=8150,flow=8160,notify=8170)
 EXTRA={
     "crm":{"ALLOW_REGISTRATION":"first","TZ":"Europe/Moscow"},
     "docs":{"CRM_DOCS_TEMPLATES":"1,2,3,4","TZ":"Europe/Moscow"},
@@ -100,6 +100,7 @@ def apply(pid,request,job_id):
     move=changes.get(port,original[port])!=original[port]
     if move and pid=="desk" and any(pair.get(raw,k) for k in ("MONITOR_KEY","FLOW_KEY","FLOW_WRITE_KEY")):
         return "linked"
+    if move and pid=="notify" and pair.get(raw,"NOTIFY_FLOW_KEY"): return "linked"
     if move and pid=="forms" and pair.get(raw,"FORMS_FLOW_KEY"):
         return "linked"
     if move and pid=="crm" and (agent.ROOT.parent/"Bazaltix-Flow").exists() and pair.get(pair.read(project("flow")/".env") or "","CRM_KEY"):
@@ -218,7 +219,7 @@ def connect_incidents(job_id,client="monitor"):
 
 
 def flow_probe(target):
-    if target not in ("forms","desk","crm"):
+    if target not in ("forms","desk","crm","notify"):
         raise ValueError()
     script=f"import connectors; print('authorized' if connectors.probe('{target}') else 'missing')"
     return pairing.command(project("flow"),"docker","compose","-f","compose.yaml","exec","-T","flow",
@@ -231,7 +232,7 @@ def connect_flow(job_id,target,secret):
         return connect_incidents(job_id,"flow")
     source,peer=project("flow"),project(target)
     web="web" if target=="crm" else target
-    key={"forms":"FORMS_FLOW_KEY","desk":"FLOW_WRITE_KEY","crm":"CRM_KEY"}[target]
+    key={"notify":"NOTIFY_FLOW_KEY","forms":"FORMS_FLOW_KEY","desk":"FLOW_WRITE_KEY","crm":"CRM_KEY"}[target]
     keys=[key,"FLOW_KEY"] if target=="desk" else [key]
     services=[service(source,"flow")]
     if target!="crm":

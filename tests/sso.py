@@ -1,4 +1,4 @@
-"""Run against temporary copies of Hub and seven sibling Bazaltix projects."""
+"""Run against temporary copies of Hub and eight sibling Bazaltix projects."""
 from contextlib import ExitStack
 from pathlib import Path
 import os, secrets, shutil, socket, subprocess, sys, tempfile, time
@@ -7,7 +7,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics', monitor='monitor',flow='flow')
+apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics', monitor='monitor',flow='flow',notify='notify')
 password = secrets.token_hex(18)
 keys = {app:secrets.token_hex(32) for app in apps}
 
@@ -23,7 +23,7 @@ def launch(stack, app, **env):
         if (source/folder).exists():
             (tmp/folder).symlink_to(source/folder)
     process = subprocess.Popen([sys.executable,'-m','uvicorn','main:app','--port',str(ports[app]),
-                                '--log-level','warning'], cwd=tmp, env=dict(os.environ,ADMIN_PASSWORD=password,**env))
+                                '--log-level','warning'], cwd=tmp, env=dict(os.environ,ADMIN_PASSWORD=password,NOTIFY_MASTER=secrets.token_hex(32),**env))
     stack.callback(process.wait)
     stack.callback(process.terminate)
     return process
