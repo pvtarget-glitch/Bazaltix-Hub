@@ -2,6 +2,8 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
+0.11.0 · Централизованная настройка приложений, проверка изменений и возврат прежней конфигурации при сбое.
+
 0.10.0 · Мастер установки, комплектации, выбор сетей и единого входа, журнал выполнения.
 
 0.9.0 · Управление единым входом из панели, пакетное подключение и откат настроек.
@@ -24,6 +26,8 @@
 Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
 
 ## English
+
+0.11.0 · Typed application settings with a change preview, local backups and rollback checks.
 
 0.10.0 · Installation wizard with presets, network selection, optional SSO and step history.
 

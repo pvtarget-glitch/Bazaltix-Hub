@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.10.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.11.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -23,6 +23,25 @@ cd Bazaltix-Hub
 Откройте [127.0.0.1:8140](http://127.0.0.1:8140). При первом запуске скрипт покажет пароль администратора и сохранит его в .env. Не публикуйте этот файл. Сессия живёт до 12 часов и сбрасывается при перезапуске.
 
 Если каталог уже есть, перейдите в него и выполните `git pull --ff-only && ./setup.sh`. Установка Hub сама по себе не перезапускает другие продукты. Для остановки панели используйте `docker compose stop` в её каталоге. База с историей и настройками наблюдения находится в томе hub_data.
+
+## Настройки приложений в Hub 0.11.0
+
+В каталоге Hub выполните `git pull --ff-only && ./setup.sh --service`. Если запускаете агент в терминале, используйте `./setup.sh --agent` после обновления. Войдите как владелец по точному адресу Hub. Откройте **Настройки → Настроить** или **Подробнее → Настроить** в карточке продукта. Сравните текущие и новые значения, затем нажмите **Применить**. Результат появится в разделе **Операции**.
+
+| Продукт | Доступные параметры |
+| --- | --- |
+| Все семь локальных Compose-приложений | Порт на 127.0.0.1 от 1024 до 65535 |
+| CRM | Регистрация организаций и часовой пояс IANA |
+| Docs | Разрешённые ID шаблонов для CRM через запятую и часовой пояс IANA |
+| Desk | Срок первого ответа от 1 до 720 часов и адрес сайта для встраивания виджета |
+
+Режим открытой регистрации позволяет любому посетителю CRM создать организацию. Проверьте содержимое шаблонов перед предоставлением доступа CRM. Для виджета укажите адрес сайта с протоколом без пути или очистите поле для отключения внешнего встраивания.
+
+Поддерживаются работающие проекты в стандартных соседних папках с официальным HTTPS origin и обычными записями KEY=value в .env. CMS управляется отдельно. Пароли, ключи и токены не редактируются в этой форме. Браузер получает только разрешённые параметры и метку версии конфигурации. Журнал хранит имена изменённых полей без их значений.
+
+Если адрес в Hub совпадает с текущим локальным HTTP-адресом на 127.0.0.1 или localhost, агент при смене порта обновит его и перезапустит Hub. Войдите повторно. Нестандартные адреса и отключённые проверки сохраняются. Проверьте обратный прокси, закладки и внешние интеграции самостоятельно. Внутренние порты Docker остаются прежними.
+
+Агент проверяет доступность порта, текущую конфигурацию и неизменность файлов Compose. При конфликте обновите форму, проверьте .env и переменные окружения агента. Перед записью создаётся локальная копия настроек. Сервисы пересоздаются из локальных образов. При ошибке агент пытается восстановить прежние файлы и перезапустить затронутые сервисы. После аварийного прерывания или неподтверждённого отката проверьте файлы в `.agent/settings/<номер операции>-*`. Они могут содержать секреты. Маркер .absent означает, что исходный файл отсутствовал. Старые копии удаляются вручную.
 
 ## Мастер установки 0.10.0
 
@@ -118,7 +137,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.10.0** в шапке и надпись **Агент подключён · v0.10.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.11.0** в шапке и надпись **Агент подключён · v0.11.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -277,13 +296,15 @@ Version 0.8.0 adds owner-only API checks from standard local Compose containers.
 
 Version 0.7.0 added a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
 
+Version 0.11.0 adds owner-only application settings. Change local ports, CRM registration, CRM and Docs time zones, Docs template access, Desk response hours and widget origin. The agent checks the current configuration, saves private backups and attempts rollback on failure. Matching local URLs are updated in Hub, which requires signing in again.
+
 Version 0.10.0 adds an owner-only installation wizard. Run ./setup.sh --service, open Мастер установки and review the applications, Docker networks and optional SSO before submitting. The agent records each step under Операции. A failed step stops the queue and keeps completed installations. CMS requires a separate PHP deployment.
 
 Version 0.9.0 added owner-only pairing under Пользователи → Единый вход. The matching host agent backs up settings, recreates selected services and Hub, and attempts rollback on failure. Sign in again to check the operation result.
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.10.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.11.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

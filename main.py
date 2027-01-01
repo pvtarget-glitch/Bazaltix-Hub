@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -523,6 +523,32 @@ async def change_pairing(data:Pairing,request:Request,key=Depends(admin)):
         raise HTTPException(400,"Проверьте список приложений и их адреса")
     await require_pairing_agent()
     return await agent_request("pair",**data.model_dump())
+
+
+class SettingsChange(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    revision:str=Field(pattern="^[a-f0-9]{64}$")
+    changes:dict[str,str]=Field(min_length=1,max_length=4)
+
+
+@app.get("/api/agent/settings/{pid}")
+async def app_settings(pid:str,key=Depends(admin)):
+    if pid not in PORTS or pid=="cms":
+        raise HTTPException(404)
+    await require_pairing_agent()
+    return await agent_request("settings",product=pid)
+
+
+@app.put("/api/agent/settings/{pid}")
+async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(admin)):
+    if pid not in PORTS or pid=="cms":
+        raise HTTPException(404)
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if any(len(k)>40 or len(v)>200 for k,v in data.changes.items()):
+        raise HTTPException(400,"Проверьте значения полей")
+    await require_pairing_agent()
+    return await agent_request("configure",product=pid,**data.model_dump())
 
 
 class InstallPlan(BaseModel):

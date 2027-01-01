@@ -23,12 +23,13 @@ def runtime(folder,service):
                 "--filter","label=com.docker.compose.service="+service,"--format","{{.ID}}")
     if not re.fullmatch("[a-f0-9]{12,64}",ids):
         raise ValueError()
+    status=".State.Status" if service=="web" else ".State.Health.Status"
     info=json.loads(command(folder,"docker","inspect","--format",
-                            "[{{json .Config.Labels}},{{json .Config.Env}},{{json .State.Health.Status}}]",ids))
+                            "[{{json .Config.Labels}},{{json .Config.Env}},{{json "+status+"}}]",ids))
     labels,values,health=info
     prefix="com.docker.compose.project."
     files=[Path(p) for p in labels[prefix+"config_files"].split(",")]
-    if (health!="healthy" or labels[prefix+"working_dir"]!=str(folder)
+    if (health!=("running" if service=="web" else "healthy") or labels[prefix+"working_dir"]!=str(folder)
             or labels["com.docker.compose.service"]!=service
             or labels["com.docker.compose.project"]!=folder.name.lower()
             or files[0]!=folder/"compose.yaml"
@@ -109,7 +110,15 @@ def transact(ids,enable,job_id):
         if command(folder,"git","status","--porcelain","--",*[f.name for f in files]):
             return "changed"
         services.append((folder,service,files))
-    backup=root/".agent"/"pairing"
+    def verify(applied):
+        states=inventory()
+        expected=("on" if enable else "off") if applied else previous
+        return all(states[p]==expected for p in ids)
+    return commit_settings(job_id,"pairing",before,after,services,verify)
+
+
+def commit_settings(job_id,category,before,after,services,verify):
+    backup=agent.ROOT/".agent"/category
     backup.mkdir(mode=0o700,parents=True,exist_ok=True)
     if backup.is_symlink() or backup.stat().st_uid!=os.getuid():
         raise ValueError()
@@ -129,8 +138,7 @@ def transact(ids,enable,job_id):
         for service in services:
             touched.append(service)
             restart(*service)
-        states=inventory()
-        if any(states[p]!=("on" if enable else "off") for p in ids):
+        if not verify(True):
             raise ValueError()
         return "verified"
     except ERRORS:
@@ -148,8 +156,7 @@ def transact(ids,enable,job_id):
             except ERRORS:
                 failed=True
         try:
-            states=inventory()
-            if any(states[p]!=previous for p in ids):
+            if not verify(False):
                 failed=True
         except ERRORS:
             failed=True

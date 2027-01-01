@@ -1,0 +1,103 @@
+import os
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import agent
+import automation
+import bridge
+import pairing
+import settings
+
+
+class SettingsTests(unittest.TestCase):
+    def setUp(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.hub=root/"Bazaltix-Hub"
+        self.desk=root/"Bazaltix-Desk"
+        self.enterContext(patch.dict(os.environ,{},clear=True))
+        self.enterContext(patch.object(agent,"ROOT",self.hub))
+        self.enterContext(patch.multiple(bridge,STORE=automation.Store(root/"jobs"),JOBS=[]))
+        for folder in (self.hub,self.desk):
+            folder.mkdir()
+            (folder/".git").mkdir()
+            (folder/".env").write_text("ADMIN_PASSWORD=private-value\n# keep\n")
+        self.path=self.desk/".env"
+        def command(folder,*args,**kw):
+            if "remote" in args:
+                return "https://github.com/pvtarget-glitch/"+folder.name+".git"
+            if "port" in args:
+                return "127.0.0.1:"+settings.read("desk")[0]["values"]["DESK_PORT"]
+            return ""
+        self.enterContext(patch.object(pairing,"command",side_effect=command))
+        def runtime(folder,service):
+            text=(folder/".env").read_text()
+            values=dict(x.split("=",1) for x in text.splitlines() if "=" in x)
+            return [folder/"compose.yaml"],{"RESPONSE_HOURS":"4",**values}
+        self.enterContext(patch.object(pairing,"runtime",side_effect=runtime))
+        self.restart=self.enterContext(patch.object(pairing,"restart"))
+
+    def change(self,**changes):
+        return dict(op="configure",product="desk",revision=settings.read("desk")[0]["revision"],changes=changes)
+
+    def test_owner_view_and_journal(self):
+        view=bridge.dispatch(dict(op="settings",product="desk"))
+        self.assertNotIn("private-value",str(view))
+        self.assertEqual(view["values"]["RESPONSE_HOURS"],"4")
+        req=self.change(RESPONSE_HOURS="24",WIDGET_ORIGIN="https://company.example")
+        with patch("bridge.threading.Thread"):
+            bridge.dispatch(req)
+        bridge.execute(bridge.JOBS[0],req)
+        log=bridge.STORE.recent()
+        self.assertEqual(log[0]["state"],"done")
+        for value in ("private-value","company.example",view["revision"]):
+            self.assertNotIn(value,str(log))
+        self.assertIn("RESPONSE_HOURS=24",self.path.read_text())
+        self.assertIn("ADMIN_PASSWORD=private-value\n# keep\n",self.path.read_text())
+        self.assertEqual(self.restart.call_count,1)
+        backup=next((self.hub/".agent/settings").glob("*/Bazaltix-Desk.env"))
+        self.assertEqual(backup.stat().st_mode & 0o777,0o600)
+
+    def test_reject_unknown_fields_and_invalid_values(self):
+        for pid,key,v in [("desk","ADMIN_PASSWORD","test"),("desk","DESK_PORT","22"),
+                          ("desk","WIDGET_ORIGIN","https://user:pw@example.org"),
+                          ("desk","RESPONSE_HOURS","4\nOTHER=1"),("desk","RESPONSE_HOURS","721"),
+                          ("crm","TZ","../UTC"),("docs","CRM_DOCS_TEMPLATES","1,0"),
+                          ("crm","ALLOW_REGISTRATION","on"),("cms","CMS_PORT","8080")]:
+            with self.assertRaises(ValueError):
+                settings.validate(pid,{key:v})
+        for pid in agent.NAMES:
+            settings.validate(pid,settings.defaults(pid))
+
+    def test_occupied_and_stale(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            req=self.change(DESK_PORT=str(sock.getsockname()[1]))
+            self.assertEqual(settings.apply("desk",req,1),"occupied")
+        self.path.write_text("OTHER=1\n")
+        self.assertEqual(settings.apply("desk",req,1),"changed")
+        self.restart.assert_not_called()
+
+    def test_port_sync_and_rollback(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=str(sock.getsockname()[1])
+        req=self.change(DESK_PORT=port)
+        self.restart.side_effect=[None,OSError(),None,None]
+        self.assertEqual(settings.apply("desk",req,2),"restored")
+        self.assertNotIn("DESK_PORT",self.path.read_text())
+        self.assertNotIn("DESK_URL",(self.hub/".env").read_text())
+        self.restart.side_effect=None
+        self.assertEqual(settings.apply("desk",req,3),"verified")
+        self.assertIn("DESK_URL=http://127.0.0.1:"+port,(self.hub/".env").read_text())
+
+    def test_custom_url_preserved(self):
+        (self.hub/".env").write_text("DESK_URL=https://desk.example\n")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=str(sock.getsockname()[1])
+        self.assertEqual(settings.apply("desk",self.change(DESK_PORT=port),4),"verified")
+        self.assertEqual((self.hub/".env").read_text(),"DESK_URL=https://desk.example\n")
+        self.restart.assert_called_once()

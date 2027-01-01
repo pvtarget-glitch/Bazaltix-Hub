@@ -191,3 +191,9 @@ header img{width:28px;height:28px}
 .plan-progress{flex-basis:100%}
 .plan-progress progress{width:100%;accent-color:var(--bz-accent)}
 .plan-progress .row{margin:8px 0}
+.config-summary{flex:1;min-width:120px}
+.config-summary small,.config-form label,.config-preview strong{display:block}
+.config-form label,.config-preview strong{margin-top:16px}
+.config-form select{display:block;width:100%;margin-top:7px;padding:10px;font:inherit;color:inherit;background:var(--bz-bg);border-radius:9px;border:1px solid var(--bz-line)}
+.config-form input{margin-bottom:4px}
+.config-preview p{overflow-wrap:anywhere}

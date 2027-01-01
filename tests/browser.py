@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -93,6 +93,7 @@ def initialize():
     env["MONITOR_URL"]="http://127.0.0.1:8150"
     bridge=start("bridge.py")
     api=start("main.py")
+    env.pop("MONITOR_URL")  # only the test web process needs a catalogue URL
     driver=stack.enter_context(sync_playwright())
     browser=driver.chromium.launch(executable_path=os.getenv("CHROMIUM") or None)
     a=browser.new_page(viewport=dict(width=375,height=800))
@@ -336,6 +337,23 @@ esac
     assert "SSO_MONITOR_KEY=" in (hub/".env").read_text()
     assert (root/"Bazaltix-Docs"/".env").exists()
     assert "BAZALTIX_HUB_KEY" not in a.content()
+    tab("Настройки")
+    a.locator("#cards .listrow").filter(has_text="Monitor").get_by_text("Настроить",exact=True).click()
+    with socket.socket() as test:
+        test.bind(("127.0.0.1",0))
+        port=str(test.getsockname()[1])
+    a.fill("#body input[name=MONITOR_PORT]",port)
+    wizard_button("Проверить изменения")
+    a.get_by_text("8150 → "+port,exact=True).wait_for()
+    wizard_button("Назад")
+    assert a.input_value("#body input[name=MONITOR_PORT]")==port
+    wizard_button("Проверить изменения")
+    wizard_button("Применить")
+    a.locator("#cards .listrow").first.get_by_text("Настройки применены",exact=False).wait_for()
+    assert "MONITOR_URL=http://127.0.0.1:"+port in (hub/".env").read_text()
+    assert "MONITOR_PORT="+port in (monitor/".env").read_text()
+    assert "SSO_MONITOR_KEY=" in (hub/".env").read_text()
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
     bridge.terminate()
     bridge.wait()
     a.click("#refresh")
