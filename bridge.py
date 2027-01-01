@@ -155,10 +155,10 @@ def execute(job,secret):
     state="error"
     result={}
     try:
-        if job["action"]=="connect" and pid=="monitor" and job["target"]=="desk":
+        if job["action"]=="connect" and pid in ("monitor","flow") and job["target"]=="desk":
             try:
                 with agent.operation_lock():
-                    code=settings.connect_incidents(job["id"])
+                    code=settings.connect_incidents(job["id"],pid)
             except pairing.ERRORS:
                 code="preflight"
             result={"settings":code}
@@ -299,9 +299,9 @@ PROBE_LOCK=threading.Lock()
 
 
 def check_route(pair,delivery):
-    if pair=="monitor:desk" and delivery is False:
+    if pair in ("monitor:desk","flow:desk") and delivery is False:
         try:
-            return {"code":"authorized" if settings.desk_probe() else "missing"}
+            return {"code":"authorized" if settings.desk_probe(pair.split(":")[0]) else "missing"}
         except pairing.ERRORS:
             return {"code":"container"}
     if (not isinstance(pair,str) or pair not in agent.CONNECTIONS|{"desk:forms"}
@@ -378,7 +378,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.12.1",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.13.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -422,7 +422,7 @@ def dispatch(msg):
     if msg.get("op")!="start" or set(msg)!=keys:
         raise ValueError()
     action,target,secret=msg["action"],msg["target"],msg["secret"]
-    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk"}):
+    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk","flow:desk"}):
         raise ValueError()
     if action!="connect" and target:
         raise ValueError()

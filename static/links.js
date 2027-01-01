@@ -1,6 +1,7 @@
 'use strict'
 let linkProduct='',linkMode='all'
 const recipes={
+  'flow:desk':['Новые обращения','В Flow создайте сценарий с источником «Desk · Новое обращение». Выберите условие и действие. После сохранения создайте новое обращение в Desk и проверьте журнал Flow.'],
   'monitor:desk':['Инциденты доступности','В Monitor откройте нужную проверку и отметьте создание обращения в Desk. После восстановления обращение закроется автоматически. Назначьте исполнителя в настройках Desk.'],
   'forms:analytics':['Конверсии форм','Подготовьте ключ в Analytics → Счётчик и цели. Отправьте форму после перехода с отслеживаемой страницы и проверьте конверсию.'],
   'forms:crm':['Заявки в заказы','Мастер подключает сеть. В Forms → Интеграции укажите http://api:3000 и отдельный ключ orders:create. Включите создание заказов, опубликуйте форму с обязательными именем и телефоном. Проверьте ID заказа в ответах.'],
@@ -40,13 +41,14 @@ function linkDetail(pair){
   for(const h of history){
     const row=el('div','','service-check')
     row.append(el('small',stamp(h.at)),el('p',name(a)+' '+h.sv+' · '+labels[h.src]+' → '+name(b)+' '+h.dv+' · '+labels[h.dst]))
-    if(a!=='cms'&&a!=='monitor')row.append(networkTag(h.network))
+    if(a!=='cms'&&a!=='monitor'&&a!=='flow')row.append(networkTag(h.network))
     body.append(row)
   }
 }
 function connectPair(pair){
   const [a,b]=pair.split(':')
   if(agent.connected)return confirmJob('connect',a,b)
+  if(pair==='flow:desk')return modal('Flow → Desk',el('p','Запустите локальный агент Hub или задайте FLOW_KEY по инструкции.'),link('Инструкция',repo('flow')))
   if(pair==='monitor:desk')return modal('Monitor → Desk',el('p','Запустите локальный агент Hub или настройте отдельный ключ по инструкции.'),link('Инструкция',repo('monitor')))
   modal(name(a)+' → '+name(b),el('p','Запустите команду из каталога Hub на хосте Docker. Агент сохранит копию и перезапустит '+name(a)+'. Ключи вводите только по запросу в терминале.'),
     command('python3 agent.py connect '+a+' '+b),el('p',recipes[pair][1]))
@@ -72,7 +74,7 @@ function showLinks(){
     const box=el('section','','bz-card pair-card'),route=el('div','','pair-route'),actions=el('div','','row')
     route.append(endpoint(a),el('span',recipes[pair][0],'pair-path'),endpoint(b))
     const events=find(a).manifest?.publishes.filter(e=>find(b).manifest?.accepts.includes(e))||[]
-    if(a!=='cms'&&a!=='monitor')actions.append(networkTag(data.networks?.[pair]))
+    if(a!=='cms'&&a!=='monitor'&&a!=='flow')actions.append(networkTag(data.networks?.[pair]))
     if(events.length)actions.append(el('code',events.join(', ')))
     actions.append(button(watch?'Снять с контроля':'Наблюдать',async()=>{
       await api('links/'+pair+'?enabled='+!watch,'PUT')

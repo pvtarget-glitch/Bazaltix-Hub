@@ -117,3 +117,32 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(len(key),64)
         self.assertEqual(key,settings.pair.get((monitor/".env").read_text(),"DESK_KEY"))
         self.assertEqual(settings.connect_incidents(9),"changed")
+
+    def test_flow_pair_with_existing_monitor_and_custom_port(self):
+        flow=self.hub.parent/"Bazaltix-Flow"
+        flow.mkdir()
+        (flow/".git").mkdir()
+        initial="ADMIN_PASSWORD=secret\nDESK_URL=http://127.0.0.1:8110\nFLOW_KEY=\n"
+        (flow/".env").write_text(initial)
+        (self.desk/"compose.yaml").write_text("FLOW_KEY MONITOR_KEY")
+        self.path.write_text("MONITOR_KEY=existing\nDESK_PORT=9110\nFLOW_KEY=\n")
+        with patch.object(settings,"desk_probe",return_value=False) as probe:
+            self.assertEqual(settings.connect_incidents(10,"flow"),"restored")
+            probe.assert_called_once_with("flow")
+        self.assertEqual((flow/".env").read_text(),initial)
+        with patch.object(settings,"desk_probe",return_value=True):
+            self.assertEqual(settings.connect_incidents(11,"flow"),"verified")
+        key=settings.pair.get(self.path.read_text(),"FLOW_KEY")
+        self.assertEqual(len(key),64)
+        self.assertEqual(key,settings.pair.get((flow/".env").read_text(),"FLOW_KEY"))
+        self.assertIn("MONITOR_KEY=existing",self.path.read_text())
+        self.assertIn("DESK_URL=http://127.0.0.1:9110",(flow/".env").read_text())
+        self.assertEqual(settings.connect_incidents(12,"flow"),"changed")
+        self.assertNotIn(key,str(settings.read("flow")[0]))
+
+    def test_full_install_plan(self):
+        import main
+        ids=list(agent.NAMES)
+        self.assertIn("flow",ids)
+        main.Pairing(products=ids,enable=True)
+        main.InstallPlan(install=ids,sso=ids,links=[])

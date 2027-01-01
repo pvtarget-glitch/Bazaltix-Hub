@@ -1,4 +1,4 @@
-"""Run against temporary copies of Hub and six sibling Bazaltix projects."""
+"""Run against temporary copies of Hub and seven sibling Bazaltix projects."""
 from contextlib import ExitStack
 from pathlib import Path
 import os, secrets, shutil, socket, subprocess, sys, tempfile, time
@@ -7,7 +7,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics', monitor='monitor')
+apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics', monitor='monitor',flow='flow')
 password = secrets.token_hex(18)
 keys = {app:secrets.token_hex(32) for app in apps}
 
@@ -121,4 +121,5 @@ with ExitStack() as stack:
     hub.wait()
     assert client.post(urls['desk']+'/api/login',json=dict(login='admin',password=password)).is_success
     assert client.post(urls["monitor"]+"/api/login",json=dict(password=password)).is_success
+    assert client.post(urls["flow"]+"/api/login",json=dict(password=password)).is_success
     print('Local login without Hub OK')

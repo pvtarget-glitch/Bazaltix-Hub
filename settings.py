@@ -10,7 +10,7 @@ import agent
 import pair
 import pairing
 
-PORTS=dict(crm=8080,forms=8090,docs=8100,desk=8110,portal=8120,analytics=8130,monitor=8150)
+PORTS=dict(crm=8080,forms=8090,docs=8100,desk=8110,portal=8120,analytics=8130,monitor=8150,flow=8160)
 EXTRA={
     "crm":{"ALLOW_REGISTRATION":"first","TZ":"Europe/Moscow"},
     "docs":{"CRM_DOCS_TEMPLATES":"1,2,3,4","TZ":"Europe/Moscow"},
@@ -98,7 +98,7 @@ def apply(pid,request,job_id):
         return "changed"
     port=pid.upper()+"_PORT"
     move=changes.get(port,original[port])!=original[port]
-    if move and pid=="desk" and pair.get(raw,"MONITOR_KEY"):
+    if move and pid=="desk" and (pair.get(raw,"MONITOR_KEY") or pair.get(raw,"FLOW_KEY")):
         return "linked"
     if move:
         try:
@@ -140,12 +140,12 @@ def apply(pid,request,job_id):
                     return False
             elif name!="web":
                 for field in changes:
-                    if field==port and pid!="monitor":
+                    if field==port and pid not in ("monitor","flow"):
                         continue
                     if env.get(field,"")!=expected[field] and not (
-                        field==port and pid=="monitor" and field not in env and expected[field]=="8150"):
+                        field==port and pid in ("monitor","flow") and field not in env and expected[field]==str(PORTS[pid])):
                         return False
-        if move and pid!="monitor":
+        if move and pid not in ("monitor","flow"):
             internal="80" if pid=="crm" else str(PORTS[pid])
             published=pairing.command(folder,"docker","compose","-f","compose.yaml","port",
                                       "web" if pid=="crm" else pid,internal)
@@ -158,44 +158,56 @@ def apply(pid,request,job_id):
     return pairing.commit_settings(job_id,"settings",before,after,services,verify)
 
 
-def desk_probe():
-    folder=project("monitor")
+def desk_probe(client="monitor"):
+    if client not in ("monitor","flow"):
+        raise ValueError()
+    folder=project(client)
     script="import notifications; notifications.desk(); print('authorized')"
+    if client=="flow":
+        script="import main; main.feed(); print('authorized')"
     try:
-        answer=pairing.command(folder,"docker","compose","-f","compose.yaml","exec","-T","monitor",
+        answer=pairing.command(folder,"docker","compose","-f","compose.yaml","exec","-T",client,
                                "python","-B","-c",script,timeout=14)
         return answer=="authorized"
     except pairing.ERRORS:
         return False
 
 
-def connect_incidents(job_id):
-    desk,monitor=project("desk"),project("monitor")
-    services=[service(desk,"desk"),service(monitor,"monitor")]
-    before={folder/".env":pair.read(folder/".env") for folder in (desk,monitor)}
+def connect_incidents(job_id,client="monitor"):
+    if client not in ("monitor","flow"):
+        raise ValueError()
+    desk_key,client_key=("FLOW_KEY","FLOW_KEY") if client=="flow" else ("MONITOR_KEY","DESK_KEY")
+    desk,source=project("desk"),project(client)
+    services=[service(desk,"desk"),service(source,client)]
+    before={folder/".env":pair.read(folder/".env") for folder in (desk,source)}
     d,m=before.values()
-    if not d or not m or "MONITOR_KEY" not in pair.read(desk/"compose.yaml"):
+    if not d or not m or desk_key not in pair.read(desk/"compose.yaml"):
         return "preflight"
     port=pair.get(d,"DESK_PORT") or "8110"
     validate("desk",{"DESK_PORT":port})
     url="http://127.0.0.1:"+port
     if pairing.command(desk,"docker","compose","-f","compose.yaml","port","desk","8110")!="127.0.0.1:"+port:
         return "changed"
-    if pair.get(d,"MONITOR_KEY") or pair.get(m,"DESK_KEY") or pair.get(m,"DESK_URL") not in ("",url):
+    permitted={"",url}
+    if client=="flow":
+        permitted.add("http://127.0.0.1:8110")  # Default in an unpaired Flow installation
+    if pair.get(d,desk_key) or pair.get(m,client_key) or pair.get(m,"DESK_URL") not in permitted:
         return "changed"
     for folder,name,_ in services:
         _,live=pairing.runtime(folder,name)
-        if live.get("MONITOR_KEY" if name=="desk" else "DESK_KEY"):
+        if live.get(desk_key if name=="desk" else client_key):
+            return "changed"
+        if name==client and live.get("DESK_URL","") not in permitted:
             return "changed"
     key=secrets.token_hex(32)
-    after={desk/".env":pair.update(d,"MONITOR_KEY",key),
-           monitor/".env":pair.update(pair.update(m,"DESK_URL",url),"DESK_KEY",key)}
+    after={desk/".env":pair.update(d,desk_key,key),
+           source/".env":pair.update(pair.update(m,"DESK_URL",url),client_key,key)}
     def verify(applied):
         for folder,name,files in services:
             active,env=pairing.runtime(folder,name)
-            if active!=files or env.get("MONITOR_KEY" if name=="desk" else "DESK_KEY","")!=(key if applied else ""):
+            if active!=files or env.get(desk_key if name=="desk" else client_key,"")!=(key if applied else ""):
                 return False
-            if applied and name=="monitor" and env.get("DESK_URL")!=url:
+            if applied and name==client and env.get("DESK_URL")!=url:
                 return False
-        return not applied or desk_probe()
+        return not applied or desk_probe(client)
     return pairing.commit_settings(job_id,"settings",before,after,services,verify)

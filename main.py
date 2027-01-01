@@ -21,14 +21,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.12.1"
+VERSION = "0.13.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
 PRODUCTS = json.loads((ROOT/"static/products.json").read_text())
-PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130, monitor=8150)
+PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130, monitor=8150,flow=8160)
 PAIRS = ["forms:analytics","forms:crm","portal:desk","portal:docs","portal:crm",
-         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk"]
+         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk","flow:desk"]
 PASSWORD = os.getenv("ADMIN_PASSWORD","")
 states = {}
 sessions = {}
@@ -495,7 +495,7 @@ async def agent_request(op,**kwargs):
 
 class Pairing(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-    products:list[str]=Field(min_length=1,max_length=7)
+    products:list[str]=Field(min_length=1,max_length=8)
     enable:bool
 
 
@@ -553,9 +553,9 @@ async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(
 
 class InstallPlan(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-    install:list[str]=Field(max_length=7)
+    install:list[str]=Field(max_length=8)
     links:list[str]=Field(max_length=5)
-    sso:list[str]=Field(max_length=7)
+    sso:list[str]=Field(max_length=8)
 
 
 @app.post("/api/agent/wizard")
@@ -575,7 +575,7 @@ async def install_plan(data:InstallPlan,request:Request,key=Depends(admin)):
 class Operation(BaseModel):
     model_config=ConfigDict(extra="forbid")
     action: str = Field(pattern=r"^(install|backup|check|update|connect)$")
-    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor)$")
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor|flow)$")
     target: str = Field(default="",max_length=16)
     secret: str = Field(default="",max_length=68)
     approval: str = Field(default="",max_length=129)
@@ -588,7 +588,7 @@ class Preference(BaseModel):
 
 class Product(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor)$")
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor|flow)$")
 
 
 class Schedule(Product,Preference):

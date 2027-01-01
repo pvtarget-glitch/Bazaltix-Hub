@@ -155,7 +155,7 @@ function editUser(user){
     enabled=el('input');enabled.type='checkbox';enabled.checked=user?.enabled??true
     const label=el('label','','consent');label.append(enabled,el('span','Разрешить вход в Hub'));form.append(label)
   }
-  form.append(el('h3','Доступ к приложениям'),el('p','Выбирайте только доверенные учётные записи. В Forms, Docs, Analytics и Monitor единственная роль даёт полный доступ.'))
+  form.append(el('h3','Доступ к приложениям'),el('p','Выбирайте только доверенные учётные записи. В Forms, Docs, Analytics, Monitor и Flow единственная роль даёт полный доступ.'))
   for(const {id,ready} of profile.apps){
     const current=user?.grants[id]||'',box=el('div','','grant'),label=el('label','','row')
     const check=el('input'),input=el('input')

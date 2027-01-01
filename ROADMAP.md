@@ -1,5 +1,7 @@
 # Bazaltix Hub · Roadmap
 
+0.13.0 · Установка и резервное копирование Flow, единый вход и подключение к Desk через карту.
+
 0.12.1 · Карта связывает Monitor и Desk. В настройках Desk можно выбрать исполнителя.
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)

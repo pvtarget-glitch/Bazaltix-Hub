@@ -1,6 +1,6 @@
 'use strict'
-// The three rows keep every supported route clear of all other cards.
-const grid=['hub','portal','monitor','docs','crm','desk','cms','forms','analytics']
+// The grid and perimeter paths keep every supported route clear of all other cards.
+const grid=['hub','portal','monitor','flow','docs','crm','desk','cms','forms','analytics']
 const mapState={node:'',pair:'',mode:'all',pick:false}
 let observer,routeScroll=0
 function disconnectMap(){
@@ -80,7 +80,8 @@ function drawMap(surface,svg,pairs){
       d='M '+s.x+' '+(s.y+s.h*dy)+' V '+(t.y-t.h*dy)
     }else{
       const y1=s.y+s.h*dy,y2=t.y-t.h*dy,mid=(y1+y2)/2
-      const x1=s.x+s.w*.52*dx,x2=t.x-t.w*.52*dx
+      const x1=pair==='portal:crm'?s.x:s.x+s.w*.52*dx
+      const x2=pair==='portal:crm'||pair==='monitor:desk'?t.x:t.x-t.w*.52*dx
       d='M '+x1+' '+y1+' C '+x1+' '+mid+' '+x2+' '+mid+' '+x2+' '+y2
     }
     const group=svgTag('g',{'class':'edge '+edgeState(pair),'data-pair':pair})
@@ -118,7 +119,7 @@ function mapRoutePanel(panel,pair){
     row.append(icon(id),el('strong',name(id)),pill(find(id).status))
     panel.append(row)
   }
-  if(a!=='cms'&&a!=='monitor')panel.append(networkTag(data.networks?.[pair]))
+  if(a!=='cms'&&a!=='monitor'&&a!=='flow')panel.append(networkTag(data.networks?.[pair]))
   if(last)panel.append(el('p',(diagnosis[last.code]||diagnosis.invalid)+' · '+stamp(last.at)))
   const actions=el('div','','row')
   if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair),'primary'))

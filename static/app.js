@@ -150,12 +150,6 @@ function render(){
   }else if(page==='catalog'){
     welcome(cards)
     for(const s of [...items].sort((a,b)=>Number(online(b))-Number(online(a))))cards.append(card(s))
-    for(const id of ['flow']){
-      const box=el('article','','bz-card'),row=el('div','','row')
-      row.append(icon(id),el('small','В планах','push pill'))
-      box.append(row,el('h2','Bazaltix '+name(id)),el('p',products[id][2]),link('Дорожная карта',repo(id)+'/blob/main/ROADMAP.md'))
-      cards.append(box)
-    }
   }else if(page==='backups'&&agent.space){
     showStorage()
   }else if(page==='settings'){
@@ -179,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.12.1 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.13.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -258,8 +252,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.12.1'){
-      body.append(el('p','Перезапустите агент версии 0.12.1 для проверки миграций.','problem'))
+    if(agent.version!=='0.13.0'){
+      body.append(el('p','Перезапустите агент версии 0.13.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -281,7 +275,8 @@ function confirmJob(action,product,target=''){
       row.append(icon(id),el('strong',name(id)),pill(find(id).status))
       body.append(row)
     }
-    if(product==='monitor')body.append(el('h3','2. Подключите Monitor к Desk'),el('p','Нужны Monitor 0.2.0 и Desk 0.6.0 или новее. Агент сохранит копии настроек, создаст отдельный ключ, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
+    if(product==='flow')body.append(el('h3','2. Подключите Flow к Desk'),el('p','Нужны Flow 0.2.0 и Desk 0.6.1 или новее. Агент сохранит настройки, создаст отдельный ключ для чтения номера, категории и приоритета обращений, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
+    else if(product==='monitor')body.append(el('h3','2. Подключите Monitor к Desk'),el('p','Нужны Monitor 0.2.0 и Desk 0.6.0 или новее. Агент сохранит копии настроек, создаст отдельный ключ, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
     else body.append(el('h3','2. Подключите локальную сеть'),el('p','Нужны стандартные сети Docker Compose. Агент проверит сеть назначения, сохранит копию, обновит .env и перезапустит '+name(product)+'. Существующее подключение сохранится без изменений.'))
     if([product,target].some(id=>agent.projects[id]!=='local')){
       body.append(el('p','Сначала установите оба приложения рядом с Hub.'))
@@ -296,7 +291,7 @@ function confirmJob(action,product,target=''){
     }
     body.append(el('p',notes[action]))
   }
-  if(!(action==='connect'&&product==='monitor')&&['update','connect','backup'].includes(action))body.append(el('p',product==='crm'?'Для проверки дампа PostgreSQL нужен дополнительный диск для временной базы.':'Во время копирования контейнер будет ненадолго остановлен.'))
+  if(!(action==='connect'&&['monitor','flow'].includes(product))&&['update','connect','backup'].includes(action))body.append(el('p',product==='crm'?'Для проверки дампа PostgreSQL нужен дополнительный диск для временной базы.':'Во время копирования контейнер будет ненадолго остановлен.'))
   body.append(el('p','Команда относится к локальному проекту Bazaltix-'+name(product)+' рядом с Hub. Адрес из настроек мониторинга не меняет цель операции.'))
   const form=el('form'),key=el('input')
   if(target==='crm'&&['desk','portal'].includes(product)){
@@ -333,7 +328,7 @@ function operationList(){
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
     const trial=job.result?.trial
-    if(job.action==='connect'&&job.product==='monitor'&&job.state==='error')row.append(el('p',configMessages[job.result?.settings]||'Проверьте версии приложений и настройки.'))
+    if(job.action==='connect'&&['monitor','flow'].includes(job.product)&&job.state==='error')row.append(el('p',configMessages[job.result?.settings]||'Проверьте версии приложений и настройки.'))
     else if(job.action==='settings')settingsResult(row,job)
     else if(job.action==='wizard')wizardProgress(row,job)
     else if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
@@ -366,7 +361,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.12.1 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.13.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

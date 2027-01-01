@@ -5,7 +5,7 @@ const kits=[
   ['Малый бизнес',['crm','forms','docs']],
   ['Техподдержка',['desk','monitor','portal']],
   ['Сайт компании',['cms','forms','analytics','desk']],
-  ['Все приложения',['crm','forms','docs','desk','portal','analytics','monitor','cms']]
+  ['Все приложения',['crm','forms','docs','desk','portal','analytics','monitor','flow','cms']]
 ]
 const wizardLinks=['forms:crm','docs:crm','docs:forms','portal:docs','portal:desk']
 function welcome(cards){
