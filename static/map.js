@@ -8,6 +8,8 @@ function disconnectMap(){
   routeScroll=document.querySelector('.map-panel')?.scrollTop||0
 }
 function edgeState(pair){
+  const info=routeInfo(pair)
+  if(info&&info.state!=="unlinked")return info.state
   const check=lastChecks.get(pair)
   if(check&&Date.now()/1000-check.at<300)return passed(check.code)?'verified':'failed'
   return data.networks?.[pair]==='shared'?'network':'possible'
@@ -16,7 +18,7 @@ const edgeLabels={verified:'API доступен',failed:'Ошибка пров�
 const routeName=p=>p.split(':').map(name).join(' → ')
 function mapPairs(){
   return data.pairs.filter(p=>mapState.mode==='all'||(mapState.mode==='watch'?data.links.includes(p):
-    edgeState(p)==='failed'||data.networks?.[p]==='separate'||p.split(':').some(id=>!online(find(id)))))
+    ["failed","errors"].includes(edgeState(p))||data.networks?.[p]==='separate'||p.split(':').some(id=>!online(find(id)))))
 }
 function mapSelect(node='',pair='',pick=false){
   Object.assign(mapState,{node,pair,pick})
@@ -113,8 +115,10 @@ function highlightPair(pair){
 function routeButton(pair){
   const b=button('',()=>mapSelect('',pair),'map-route '+edgeState(pair))
   b.dataset.pair=pair
+  if(routeInfo(pair))b.title=routeText(routeInfo(pair))
   b.append(el('strong',routeName(pair)),el('small',recipes[pair][0]))
-  b.setAttribute('aria-label',routeName(pair)+' · '+edgeLabels[edgeState(pair)]+' · '+recipes[pair][0])
+  if(routeInfo(pair))b.append(el("small",routeText(routeInfo(pair))))
+  b.setAttribute('aria-label',routeName(pair)+' · '+(edgeLabels[edgeState(pair)]||routeLabels[edgeState(pair)])+' · '+recipes[pair][0])
   b.onmouseenter=b.onfocus=()=>highlightPair(pair)
   b.onmouseleave=b.onblur=()=>highlightPair('')
   return b
@@ -141,6 +145,8 @@ function mapRoutePanel(panel,pair){
       await load(!watch)
     }finally{if(page==='map')render()}
   }))
+  if(pair&&routeInfo(pair))panel.append(el("p",routeText(routeInfo(pair))))
+  if(pair)routeManageButton(actions,pair)
   panel.append(actions)
 }
 function mapPanel(panel,pairs){
@@ -186,6 +192,7 @@ function showMap(cards){
   for(const id of grid)surface.append(mapCard(id,pairs))
   const legend=el('div','','row map-legend')
   for(const [state,title] of Object.entries(edgeLabels))legend.append(el('small',title,state))
+  if(Object.keys(routeStats).length)for(const id of ["configured","delivered","waiting","errors","paused"])legend.append(el("small",routeLabels[id],id))
   legend.title='Результаты диагностики API выделяются на пять минут в текущей вкладке'
   canvas.append(surface,legend)
   panel.tabIndex=-1;panel.setAttribute('aria-label','Управление связями')

@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -492,6 +492,41 @@ async def agent_request(op,**kwargs):
         raise HTTPException(409,res["error"])
     return dict(connected=True,**res)
 
+
+
+class NotifyChange(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    revision:str=Field(pattern="^[a-f0-9]{64}$")
+    action:str=Field(pattern="^(rule|source|retry)$")
+    id:int=Field(gt=0,lt=2**63)
+    enabled:bool
+    target:int=Field(default=0,ge=0,lt=2**63)
+    event:str=Field(default="*",pattern="^([a-z0-9][a-z0-9._-]{0,62}|[*])$")
+    confirm:bool
+
+
+@app.get("/api/notify/overview")
+async def route_summary(key=Depends(admin)):
+    await require_pairing_agent()
+    return await agent_request("notify",action="overview")
+
+
+@app.get("/api/notify/routes/{pid}")
+async def route_detail(pid:str,before:int=Query(0,ge=0,lt=2**63),failed:bool=False,key=Depends(admin)):
+    if pid+":notify" not in PAIRS:
+        raise HTTPException(404)
+    await require_pairing_agent()
+    return await agent_request("notify",action="review",product=pid,before=before,failed=failed)
+
+
+@app.post("/api/notify/routes/{pid}")
+async def route_change(pid:str,data:NotifyChange,request:Request,key=Depends(admin)):
+    if pid+":notify" not in PAIRS:
+        raise HTTPException(404)
+    if not data.confirm or request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Подтвердите изменение в Hub")
+    await require_pairing_agent()
+    return await agent_request("notify",action="change",product=pid,change=data.model_dump())
 
 
 class NotifyPlan(BaseModel):

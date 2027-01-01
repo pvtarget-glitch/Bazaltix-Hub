@@ -101,6 +101,7 @@ async function notifyWizard(pair){
       if(!active())return
       panel.replaceChildren(el('h3',job.state==='done'?'Готово':'Проверьте подключение'),el('p',routeResult(job)))
       if(job.state==='done'){
+        refreshRoutes(true)
         panel.append(el('p','Отдельный тест Notify проверяет только доставку получателю. Он отправляет реальное сообщение сразу, даже в тихие часы.'))
         for(const t of chosen())testControl(t)
       }else panel.append(button('Открыть заново',()=>notifyWizard(pair)))

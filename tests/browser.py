@@ -163,6 +163,42 @@ def initialize():
     assert sent==[dict(target=2,confirm=True,revision="a"*64)]
     a.unroute("**/api/notify**",mock_notify)
     a.click('#close')
+    changes=[]
+    def mock_routes(route):
+        if route.request.method=="POST":
+            changes.append(route.request.post_data_json)
+            return route.fulfill(json={"code":"ok"})
+        return route.fulfill(json=dict(revision="b"*64,more=False,
+            targets=[dict(id=1,name="Продажи",channel="Telegram"),dict(id=2,name="Дежурный",channel="SMTP")],
+            sources=[dict(id=7,name="CRM",enabled=1)],
+            rules=[dict(id=4,source=7,enabled=1,event="crm.order.created.v1",target=1)],
+            jobs=[dict(id=20,source=7,target=1,event="crm.order.created.v1",state="failed",
+                       created=1798809000,tries=5,error="Telegram HTTP 429",copies=1),
+                  dict(id=19,source=7,target=2,event="crm.order.stage.v1",state="sent",
+                       created=1798808000,sent_at=1798808001,tries=1,error="",copies=1)]))
+    a.route("**/api/notify/routes/**",mock_routes)
+    a.locator('.map-panel').get_by_text('Правила и доставки').click()
+    panel=a.locator('.delivery')
+    panel.get_by_text('Изменить',exact=True).click()
+    panel.locator('select').last.select_option('2')
+    a.once("dialog",lambda d:d.accept())
+    panel.get_by_text('Сохранить',exact=True).click()
+    panel.get_by_text('Сохранено',exact=True).wait_for()
+    assert changes[-1]['target']==2 and changes[-1]['enabled']
+    panel.get_by_text('Доставки',exact=True).click()
+    panel.get_by_text("Telegram HTTP 429",exact=True).wait_for()
+    assert a.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth")
+    if os.getenv("CAPTURE_DELIVERY"):
+        a.locator('dialog').screenshot(path=SOURCE/'assets/delivery.png')
+    a.once("dialog",lambda d:d.dismiss())
+    panel.get_by_text('Повторить',exact=True).click()
+    assert len(changes)==1
+    a.once("dialog",lambda d:d.accept())
+    panel.get_by_text('Повторить',exact=True).click()
+    panel.get_by_text('Доставка возвращена в очередь.').wait_for()
+    assert changes[-1]['action']=='retry' and changes[-1]['id']==20
+    a.click('#close')
+    a.unroute("**/api/notify/routes/**",mock_routes)
     a.locator('.map-back').click()
     a.locator(".edge[data-pair='forms:crm'] circle").click()
     a.locator(".map-panel").get_by_text("Диагностика").click()

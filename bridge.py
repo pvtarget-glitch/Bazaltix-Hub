@@ -351,6 +351,8 @@ def dispatch(msg):
     if msg.get("op")=="notify":
         action=msg.get("action")
         try:
+            if action in ("overview","review","change"):
+                return routes.inspect_routes(msg)
             if action=="apply":
                 plan=msg["plan"]
                 if set(plan)!={"product","events","source","targets","revision"}:
@@ -366,7 +368,7 @@ def dispatch(msg):
             if action=="status" and type(msg["job"])==int:
                 return routes.talk("status",job=msg["job"])
         except pairing.ERRORS:
-            return {"error":"Проверьте локальный Notify 0.3.0, его контейнер и версию агента."}
+            return {"error":"Проверьте локальный Notify 0.4.0, его контейнер и версию агента."}
         raise ValueError()
     if msg.get("op")=="diagnose" and set(msg)=={"op","pair","delivery"}:
         return check_route(msg["pair"],msg["delivery"])
@@ -414,7 +416,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.17.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.18.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

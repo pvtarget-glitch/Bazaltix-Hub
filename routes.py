@@ -136,3 +136,40 @@ def configure(job_id,req):
     if code!="verified":
         return dict(code=code)
     return talk("apply",**req)
+
+
+def inspect_routes(msg):
+    mode=msg["action"]
+    args={}
+    if mode!="overview":
+        pid=msg["product"]
+        if pid not in EVENTS:
+            raise ValueError()
+        args.update(product=pid)
+    if mode=="review":
+        args.update(before=msg["before"],failed=msg["failed"])
+    elif mode=="change":
+        change=msg["change"]
+        action=change["action"]
+        if (action not in ("rule","source","retry") or
+            not re.fullmatch("[0-9a-f]{64}",change["revision"]) or
+            type(change["id"])!=int or type(change["enabled"])!=bool):
+            raise ValueError()
+        if action=="rule":
+            event=change["event"]
+            if type(change["target"])!=int or (pid!="flow" and event!="*" and event not in EVENTS[pid]):
+                return {"error":"Выберите событие этого приложения."}
+        args.update({k:change[k] for k in ("action","revision","id","enabled","target","event")})
+    keys={}
+    for product in ("desk","monitor","flow"):
+        try:
+            path=settings.project(product)/".env"
+            key=pair.get(pair.read(path) or "","NOTIFY_FLOW_KEY" if product=="flow" else "NOTIFY_KEY")
+            if re.fullmatch("[a-f0-9]{64}",key):
+                keys[product]=hashlib.sha256(key.encode()).hexdigest()
+        except pairing.ERRORS:
+            continue
+    result=talk(mode,keys=keys,**args)
+    if mode=="change" and result.get("code")!="ok":
+        return {"error":{"duplicate":"Такое правило уже есть.","unavailable":"Повтор недоступен. Проверьте статус доставки, источник и правило для исходного получателя."}.get(result.get("code"),"Настройки изменились. Обновите список.")}
+    return result

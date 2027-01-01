@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.17.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.18.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -203,6 +203,7 @@ async function load(force=false){
     if(force)await api('refresh','POST')
     data=await api('dashboard')
     agent=data.agent
+    if(page==="map"||page==="links")refreshRoutes(force)
     const pending=sessionStorage.getItem('pairingJob')
     if(pending){
       const job=agent.jobs.find(j=>String(j.id)===pending)
@@ -252,8 +253,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.17.0'){
-      body.append(el('p','Перезапустите агент версии 0.17.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.18.0'){
+      body.append(el('p','Перезапустите агент версии 0.18.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -374,7 +375,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.17.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.18.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

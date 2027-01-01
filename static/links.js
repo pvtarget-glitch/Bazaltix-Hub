@@ -65,7 +65,7 @@ function connectPair(pair){
 function showLinks(){
   $('info').textContent='Статусы показывают доступность по HTTP. Агент отдельно проверяет общую сеть локальных контейнеров. Права и доставку проверьте по инструкции каждой связи.'
   const cards=$('cards'),filters=el('div','','row link-filter')
-  const review=p=>lastChecks.has(p)&&!passed(lastChecks.get(p).code)||p.split(':').some(id=>!online(find(id)))||data.networks?.[p]==='separate'
+  const review=p=>routeInfo(p)?.failed>0||lastChecks.has(p)&&!passed(lastChecks.get(p).code)||p.split(':').some(id=>!online(find(id)))||data.networks?.[p]==='separate'
   for(const [mode,label] of [['all','Все'],['watch','Наблюдаемые'],['review','Проверить']]){
     const count=data.pairs.filter(p=>mode==='all'||(mode==='watch'?data.links.includes(p):review(p))).length
     filters.append(button(label+' · '+count,()=>{linkMode=mode;render()},mode===linkMode?'primary':''))
@@ -95,6 +95,8 @@ function showLinks(){
       actions.append(button('Диагностика',()=>probeDialog(pair)))
     }
     if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair)))
+    routeManageButton(actions,pair)
+    if(routeInfo(pair))actions.append(el("small",routeText(routeInfo(pair))))
     box.append(route,actions);cards.append(box)
   }
   if(cards.children.length===1)cards.append(el('p','По этому фильтру связей нет.'))
