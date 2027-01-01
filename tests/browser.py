@@ -114,6 +114,30 @@ def initialize():
     def finish():
         a.click("#body form button")
         a.locator("#cards .listrow").first.get_by_text("Готово",exact=True).wait_for()
+    a.locator(".edge").first.wait_for(state="attached")
+    assert a.locator(".map-node").count()==9
+    assert a.locator(".edge").count()==11
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    a.locator(".edge[data-pair='forms:crm'] circle").click()
+    a.locator(".map-panel").get_by_text("Диагностика").click()
+    a.locator("#body").get_by_text("Проверка пройдена").wait_for()
+    a.click("#close")
+    a.locator(".edge.verified").first.wait_for(state="attached")
+    a.locator(".map-tools").get_by_text("+ Соединить").click()
+    a.locator(".map-node[data-id=docs]").click()
+    assert a.locator(".map-node[data-id=monitor]").is_disabled()
+    a.locator(".map-node[data-id=forms]").click()
+    a.locator(".map-panel h2").get_by_text("Docs → Forms").wait_for()
+    a.locator(".map-panel").get_by_text("Подключение").click()
+    a.locator("#heading").get_by_text("Подключить · Docs → Forms").wait_for()
+    a.click("#close")
+    a.locator(".map-back").click()
+    a.locator(".map-route[data-pair='cms:forms']").click()
+    assert not a.locator(".map-panel").get_by_text("Подключение",exact=True).count()
+    a.locator(".map-panel").get_by_text("Наблюдать",exact=True).click()
+    a.locator(".map-panel").get_by_text("Снять с контроля").click()
+    a.locator(".map-panel").get_by_text("Наблюдать",exact=True).wait_for()
+    tab("Приложения")
     a.locator("article").filter(has_text="Bazaltix Forms").get_by_text("Установить").click()
     finish()
     forms=root/"Bazaltix-Forms"

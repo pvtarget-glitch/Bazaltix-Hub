@@ -15,9 +15,9 @@ function icon(id){
 }
 const stamp=t=>new Date(t*1000).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const labels={ok:'В сети',partial:'Частично',disabled:'Отключено',warning:'Проверить',offline:'Нет ответа'}
-const tabs={catalog:'Приложения',links:'Интеграции',backups:'Копии',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления',users:'Пользователи',settings:'Настройки'}
+const tabs={map:'Карта',catalog:'Приложения',links:'Интеграции',backups:'Копии',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления',users:'Пользователи',settings:'Настройки'}
 const pill=s=>el('span',labels[s],'pill '+s)
-let token=sessionStorage.getItem('hub'),page='catalog',products,data,timer,busy=false
+let token=sessionStorage.getItem('hub'),page='map',products,data,timer,busy=false
 const name=id=>products[id][0]
 const repo=id=>'https://github.com/pvtarget-glitch/Bazaltix-'+name(id)
 const find=id=>data.items.find(s=>s.id===id)
@@ -126,6 +126,7 @@ function card(s){
   return box
 }
 function render(){
+  disconnectMap()
   agentBar()
   const cards=$('cards'),items=data.items,active=items.filter(online)
   $('version').textContent='v'+data.version
@@ -144,7 +145,9 @@ function render(){
   }))
   $('info').textContent=''
   cards.replaceChildren();cards.className=page==='catalog'?'':'list'
-  if(page==='catalog'){
+  if(page==='map'){
+    welcome(cards);showMap(cards)
+  }else if(page==='catalog'){
     welcome(cards)
     for(const s of [...items].sort((a,b)=>Number(online(b))-Number(online(a))))cards.append(card(s))
     for(const id of ['flow']){
@@ -176,7 +179,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.11.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.12.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -255,8 +258,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.11.0'){
-      body.append(el('p','Перезапустите агент версии 0.11.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.12.0'){
+      body.append(el('p','Перезапустите агент версии 0.12.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -361,7 +364,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.11.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.12.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

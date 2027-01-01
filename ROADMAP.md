@@ -2,6 +2,8 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
+0.12.0 · Карта экосистемы с выбором пар, подключением, диагностикой API и наблюдением.
+
 0.11.0 · Централизованная настройка приложений, проверка изменений и возврат прежней конфигурации при сбое.
 
 0.10.0 · Мастер установки, комплектации, выбор сетей и единого входа, журнал выполнения.
@@ -26,6 +28,8 @@
 Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
 
 ## English
+
+0.12.0 · Interactive ecosystem map with route selection, setup, diagnostics and monitoring.
 
 0.11.0 · Typed application settings with a change preview, local backups and rollback checks.
 

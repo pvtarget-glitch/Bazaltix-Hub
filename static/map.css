@@ -1,0 +1,59 @@
+.map-layout{display:grid;grid-template-columns:minmax(0,1fr) 325px;gap:14px;--edge-alt:#8998b0;--edge-blue:#65b5ff}
+[data-theme=light] .map-layout{--edge-alt:#687891;--edge-blue:#196cba}
+.map-layout .map-canvas{padding:0;min-width:0;overflow:hidden}
+.map-surface{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));place-items:center;row-gap:65px;padding:26px 0 56px;background-color:var(--bz-bg);background-image:radial-gradient(var(--bz-line) 1px,transparent 1px);background-size:16px 16px}
+.map-surface svg{position:absolute;inset:0;overflow:visible}
+.map-tools{margin-bottom:3px}
+.map-layout .map-node{position:relative;display:flex;align-items:center;text-align:left;justify-content:center;gap:10px;width:min(78%,186px);height:78px;padding:6px;border-radius:14px;border:1px solid color-mix(in srgb,var(--product) 46%,var(--bz-line));background:linear-gradient(120deg,color-mix(in srgb,var(--product) 10%,var(--bz-panel)),var(--bz-panel));box-shadow:0 4px 12px #0001}
+.map-node img{width:34px}
+.map-node strong{display:block;font-size:16px}
+.map-layout .map-node:hover,.map-layout .map-node[aria-pressed=true]{border-color:var(--product);box-shadow:0 0 0 3px color-mix(in srgb,var(--product) 25%,transparent)}
+.map-layout .map-node.muted{opacity:.52}
+.map-layout .map-node:disabled{cursor:default}
+.map-node .map-status{display:block;font-size:12px;background:none;margin-top:3px}
+.map-status::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;vertical-align:2px;margin-right:5px}
+.map-layout .possible{--edge:var(--edge-alt)}
+.map-layout .network{--edge:var(--edge-blue)}
+.map-layout .verified{--edge:var(--bz-success)}
+.map-layout .failed{--edge:var(--bz-error)}
+.edge{cursor:pointer;fill:none;stroke:var(--edge);stroke-width:2}
+.edge-hit{stroke:transparent;stroke-width:18;pointer-events:stroke}
+.possible .edge-stroke{stroke-dasharray:5 5}
+.edge-arrow{stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;fill:var(--bz-bg)}
+.edge.highlight .edge-stroke,.edge:hover .edge-stroke{stroke-width:4;stroke-dasharray:none}
+.map-legend{justify-content:center;border-top:1px solid var(--bz-line);padding:16px 9px}
+.map-legend small{font-size:12px}
+.map-legend small:before{content:'';border-top:2px solid var(--edge);display:inline-block;vertical-align:4px;width:16px;margin-right:5px}
+.map-legend .possible:before{border-top-style:dashed}
+.map-layout .map-panel{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;height:470px;overflow:auto;padding:17px}
+.map-panel p{margin:0;font-size:13px}
+.map-panel .map-back{padding:0;border:0;background:none;color:var(--bz-muted)}
+.map-routes{width:100%}
+.map-panel .map-route{display:block;position:relative;text-align:left;width:100%;padding:10px 6px 10px 19px;border-radius:0;border:0;border-top:1px solid var(--bz-line)}
+.map-route:before{content:'';position:absolute;left:4px;top:17px;width:7px;height:7px;background:var(--edge);border-radius:50%}
+.map-route small{display:block;font-size:12px;margin-top:3px}
+.map-panel .map-route.highlight{background:var(--bz-tint)}
+.map-panel .map-endpoint{width:100%;padding:9px}
+.map-endpoint img{width:24px}
+.map-endpoint .pill{margin-left:auto}
+@media(max-width:1040px){
+.map-layout{grid-template-columns:minmax(0,1fr) 285px}
+.map-node img{width:27px}
+.map-node strong{font-size:14px}
+}
+@media(max-width:880px){
+.map-layout{grid-template-columns:minmax(0,1fr)}
+.map-layout .map-panel{height:auto;max-height:430px}
+.map-surface{row-gap:50px}
+}
+@media(max-width:600px){
+.map-layout .map-node{width:76%;min-width:0;height:84px;gap:2px;flex-direction:column;text-align:center;padding:2px}
+.map-node strong{font-size:clamp(11px,3.3vw,14px)}
+.map-node .map-status{font-size:clamp(9px,2.7vw,12px);margin-top:2px}
+.map-status:before{width:4px;height:4px;margin-right:2px}
+.map-surface{padding:16px 0 43px;row-gap:44px}
+.map-tools button{padding:8px;font-size:12px}
+.map-legend small{font-size:11px}
+.map-legend{padding:10px 4px}
+.edge-arrow{stroke-width:2}
+}

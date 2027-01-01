@@ -2,11 +2,30 @@
 
 # Bazaltix Hub
 
-**0.11.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.12.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
-![Состояние пяти локальных приложений](assets/preview.png)
+![Карта Hub с шестью доступными приложениями и отключёнными проверками CRM и CMS](assets/map.png)
+
+## Карта экосистемы
+
+После входа владелец видит карту. Прежний каталог доступен во вкладке **Приложения**. У сотрудников остаётся персональный список назначенных приложений.
+
+1. Выберите карточку, чтобы показать связанные приложения, открыть настройки или перейти к установке. Hub и Monitor показывают свои действия отдельно.
+2. Нажмите на стрелку или выберите **+ Соединить** и два приложения. Мастер подсветит допустимые варианты. Направление задаёт поддерживаемый сценарий независимо от порядка выбора.
+3. Проверьте направление и нажмите **Подключение**. Изменения требуют отдельного подтверждения. Для CMS → Forms, CMS → Analytics и Desk → Forms используйте **Как проверить** и инструкцию продукта.
+4. Нажмите **Диагностика** для проверки API из контейнера приложения. Для записи изменений состояния выберите **Наблюдать**. Отбор доступен вверху карты.
+
+| Обозначение | Значение |
+| --- | --- |
+| Статус карточки | Доступность приложения по HTTP с точки зрения Hub |
+| Серая пунктирная стрелка | Возможное направление, без подтверждения подключения |
+| Синяя линия | Агент видит общую сеть Docker |
+| Зелёная линия | Последняя проверка API прошла |
+| Красная линия | Последняя проверка завершилась ошибкой |
+
+Цвет результата диагностики действует пять минут в текущей вкладке. В панели связи видны время и подробности последней проверки. Доступность API сама по себе не подтверждает права пользователя и доставку рабочих данных. Подробные инструкции и история остаются во вкладке **Интеграции**.
 
 ## Установка на Linux Mint
 
@@ -137,7 +156,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.11.0** в шапке и надпись **Агент подключён · v0.11.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.12.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -296,6 +315,8 @@ Version 0.8.0 adds owner-only API checks from standard local Compose containers.
 
 Version 0.7.0 added a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
 
+Version 0.12.0 opens the ecosystem map for owners. Select a route or choose two apps with + Соединить. Dashed lines indicate possible routes, blue means shared Docker networking, and green or red shows a recent API check. The original catalogue remains under Приложения.
+
 Version 0.11.0 adds owner-only application settings. Change local ports, CRM registration, CRM and Docs time zones, Docs template access, Desk response hours and widget origin. The agent checks the current configuration, saves private backups and attempts rollback on failure. Matching local URLs are updated in Hub, which requires signing in again.
 
 Version 0.10.0 adds an owner-only installation wizard. Run ./setup.sh --service, open Мастер установки and review the applications, Docker networks and optional SSO before submitting. The agent records each step under Операции. A failed step stops the queue and keeps completed installations. CMS requires a separate PHP deployment.
@@ -304,7 +325,7 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.11.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.12.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

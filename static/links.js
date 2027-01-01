@@ -139,9 +139,10 @@ function probeDialog(pair){
       const answer=await api('links/'+pair+'/diagnose','POST',delivery?{delivery:true,confirm:pair}:{})
       lastChecks.set(pair,answer)
       draw()
-      if(page==='links')render()
+      if(page==='links'||page==='map')render()
     }catch(error){
       lastChecks.delete(pair)
+      if(page==='map')render()
       draw()
       result.append(el('p',error.message,'problem'))
     }
