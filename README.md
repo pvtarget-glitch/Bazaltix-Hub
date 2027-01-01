@@ -2,11 +2,19 @@
 
 # Bazaltix Hub
 
-**0.13.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.14.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
-![Карта Hub с шестью доступными приложениями и отключёнными проверками CRM и CMS](assets/map.png)
+![Карта Hub с семью доступными приложениями и отключёнными проверками CRM и CMS](assets/map.png)
+
+## Подключения Flow 0.4.0
+
+- **Flow → Forms 0.7.0**. Агент создаст ключ чтения. Отдельно включите передачу в редакторе каждой нужной анкеты и опубликуйте её.
+- **Flow → CRM 1.1.0-beta.7**. Создайте ключ flow в разделе API и Webhooks только с правом orders:create. Вставьте его при подключении. Агент проверит права через локальный API до сохранения. Выключите прямое создание заказов в Forms для этой анкеты.
+- **Flow → Desk 0.7.0**. Для создания обращений отметьте дополнительное разрешение. Агент создаст ключ записи и сохранит ключ чтения. Для отзыва записи очистите FLOW_WRITE_KEY в обоих файлах .env и перезапустите приложения.
+
+Сопоставьте поля в [Flow](https://github.com/pvtarget-glitch/Bazaltix-Flow). В журнале Flow доступны номера созданных записей.
 
 ## Карта экосистемы
 
@@ -157,7 +165,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.13.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.14.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -312,7 +320,7 @@ python main.py
 
 ## Flow → Desk
 
-Установите или обновите Flow до 0.2.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.13.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
+Установите или обновите Flow до 0.4.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.14.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
 
 1. На карте нажмите **+ Соединить**, выберите Flow и Desk, затем **Подключение**. Стрелка показывает направление запроса. Flow читает новые обращения из Desk.
 2. Подтвердите перезапуск двух приложений. Агент сохранит прежние настройки и создаст отдельный FLOW_KEY. Уже заданные ключи не заменяются. Если связь настроена вручную, сразу выберите **Диагностика**.
@@ -329,7 +337,9 @@ python main.py
 
 ## English
 
-Hub 0.13.0 supports Flow 0.2.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
+Pair Flow with Forms and CRM and optionally grant Desk ticket creation.
+
+Hub 0.14.0 supports Flow 0.4.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
 
 Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
@@ -347,7 +357,7 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.13.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.14.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

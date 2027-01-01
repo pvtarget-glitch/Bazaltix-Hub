@@ -71,7 +71,10 @@ function drawMap(surface,svg,pairs){
     if(!s||!t)continue
     const dx=Math.sign(t.x-s.x),dy=Math.sign(t.y-s.y)
     let d
-    if(pair==='cms:analytics'){
+    if(pair==='flow:forms'){
+      const x=base.width-6,y=t.y-t.h-16
+      d='M '+(s.x+s.w*.7)+' '+(s.y+s.h)+' V '+(s.y+s.h+14)+' H '+x+' V '+y+' H '+(t.x+t.w*.82)+' V '+(t.y-t.h)
+    }else if(pair==='cms:analytics'){
       const y=base.height-15
       d='M '+s.x+' '+(s.y+s.h)+' V '+(y-10)+' q 0 10 10 10 H '+(t.x-10)+' q 10 0 10 -10 V '+(t.y+t.h)
     }else if(!dy){
@@ -80,7 +83,7 @@ function drawMap(surface,svg,pairs){
       d='M '+s.x+' '+(s.y+s.h*dy)+' V '+(t.y-t.h*dy)
     }else{
       const y1=s.y+s.h*dy,y2=t.y-t.h*dy,mid=(y1+y2)/2
-      const x1=pair==='portal:crm'?s.x:s.x+s.w*.52*dx
+      const x1=pair==='flow:desk'?s.x:pair==='portal:crm'?s.x:s.x+s.w*.52*dx
       const x2=pair==='portal:crm'||pair==='monitor:desk'?t.x:t.x-t.w*.52*dx
       d='M '+x1+' '+y1+' C '+x1+' '+mid+' '+x2+' '+mid+' '+x2+' '+y2
     }

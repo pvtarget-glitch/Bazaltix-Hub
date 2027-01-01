@@ -155,10 +155,10 @@ def execute(job,secret):
     state="error"
     result={}
     try:
-        if job["action"]=="connect" and pid in ("monitor","flow") and job["target"]=="desk":
+        if job["action"]=="connect" and (pid=="flow" or pid=="monitor" and job["target"]=="desk"):
             try:
                 with agent.operation_lock():
-                    code=settings.connect_incidents(job["id"],pid)
+                    code=settings.connect_flow(job["id"],job["target"],secret) if pid=="flow" else settings.connect_incidents(job["id"])
             except pairing.ERRORS:
                 code="preflight"
             result={"settings":code}
@@ -299,6 +299,11 @@ PROBE_LOCK=threading.Lock()
 
 
 def check_route(pair,delivery):
+    if pair in ("flow:forms","flow:crm") and delivery is False:
+        try:
+            return {"code":"authorized" if settings.flow_probe(pair.split(":")[1]) else "missing"}
+        except pairing.ERRORS:
+            return {"code":"container"}
     if pair in ("monitor:desk","flow:desk") and delivery is False:
         try:
             return {"code":"authorized" if settings.desk_probe(pair.split(":")[0]) else "missing"}
@@ -378,7 +383,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.13.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.14.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -422,12 +427,13 @@ def dispatch(msg):
     if msg.get("op")!="start" or set(msg)!=keys:
         raise ValueError()
     action,target,secret=msg["action"],msg["target"],msg["secret"]
-    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk","flow:desk"}):
+    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk","flow:desk","flow:forms","flow:crm"}):
         raise ValueError()
     if action!="connect" and target:
         raise ValueError()
-    pattern=("[a-f0-9]{64}" if target=="analytics" else
-             "bzk_[a-f0-9]{64}" if target=="crm" and pid in agent.CRM_SCOPES else "")
+    pattern=("(?:write)?" if pid=="flow" and target=="desk" else
+             "[a-f0-9]{64}" if target=="analytics" else
+             "bzk_[a-f0-9]{64}" if target=="crm" and (pid in agent.CRM_SCOPES or pid=="flow") else "")
     if not isinstance(secret,str) or not re.fullmatch(pattern,secret):
         raise ValueError()
     if install_state(pid)!=("absent" if action=="install" else "local"):

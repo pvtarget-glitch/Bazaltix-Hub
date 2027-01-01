@@ -98,7 +98,11 @@ def apply(pid,request,job_id):
         return "changed"
     port=pid.upper()+"_PORT"
     move=changes.get(port,original[port])!=original[port]
-    if move and pid=="desk" and (pair.get(raw,"MONITOR_KEY") or pair.get(raw,"FLOW_KEY")):
+    if move and pid=="desk" and any(pair.get(raw,k) for k in ("MONITOR_KEY","FLOW_KEY","FLOW_WRITE_KEY")):
+        return "linked"
+    if move and pid=="forms" and pair.get(raw,"FORMS_FLOW_KEY"):
+        return "linked"
+    if move and pid=="crm" and (agent.ROOT.parent/"Bazaltix-Flow").exists() and pair.get(pair.read(project("flow")/".env") or "","CRM_KEY"):
         return "linked"
     if move:
         try:
@@ -210,4 +214,85 @@ def connect_incidents(job_id,client="monitor"):
             if applied and name==client and env.get("DESK_URL")!=url:
                 return False
         return not applied or desk_probe(client)
+    return pairing.commit_settings(job_id,"settings",before,after,services,verify)
+
+
+def flow_probe(target):
+    if target not in ("forms","desk","crm"):
+        raise ValueError()
+    script=f"import connectors; print('authorized' if connectors.probe('{target}') else 'missing')"
+    return pairing.command(project("flow"),"docker","compose","-f","compose.yaml","exec","-T","flow",
+                           "python","-B","-c",script,timeout=12)=="authorized"
+
+
+def connect_flow(job_id,target,secret):
+    """Keep the original read-only Desk pairing available until write access is requested."""
+    if target=="desk" and not secret:
+        return connect_incidents(job_id,"flow")
+    source,peer=project("flow"),project(target)
+    web="web" if target=="crm" else target
+    key={"forms":"FORMS_FLOW_KEY","desk":"FLOW_WRITE_KEY","crm":"CRM_KEY"}[target]
+    keys=[key,"FLOW_KEY"] if target=="desk" else [key]
+    services=[service(source,"flow")]
+    if target!="crm":
+        services.insert(0,service(peer,web))
+        if not all(name in pair.read(peer/"compose.yaml") for name in keys):
+            return "preflight"
+    else:
+        service(peer,web)
+    port_field=target.upper()+"_PORT"
+    port=pair.get(pair.read(peer/".env") or "",port_field) or str(PORTS[target])
+    validate(target,{port_field:port})
+    internal="80" if target=="crm" else str(PORTS[target])
+    if pairing.command(peer,"docker","compose","-f","compose.yaml","port",web,internal)!="127.0.0.1:"+port:
+        return "changed"
+    address=target.upper()+"_URL"
+    url="http://127.0.0.1:"+port
+    before={folder/".env":pair.read(folder/".env") for folder,_,_ in services}
+    if not all(before.values()):
+        return "preflight"
+    original=before[source/".env"]
+    old_url=pair.get(original,address)
+    if old_url not in ("",url,"http://127.0.0.1:"+str(PORTS[target])):
+        return "changed"
+    for folder,name,_ in services:
+        _,live=pairing.runtime(folder,name)
+        if any(live.get(k,"")!=pair.get(before[folder/".env"],k) for k in keys):
+            return "changed"
+        if name=="flow" and live.get(address,"")!=old_url:
+            return "changed"
+    if target=="crm":
+        import http.client
+        import json
+        if not re.fullmatch("bzk_[a-f0-9]{64}",secret):
+            return "preflight"
+        client=http.client.HTTPConnection("127.0.0.1",int(port),timeout=5)
+        try:
+            client.request("GET","/api/v1/events/check",headers={"Authorization":"Bearer "+secret})
+            response=client.getresponse()
+            if response.status!=200 or json.loads(response.read(4096))!={"service":"crm","scopes":["orders:create"]}:
+                return "preflight"
+        finally:
+            client.close()
+    after=dict(before)
+    for k in keys:
+        existing=pair.get(original,k)
+        if k=="FLOW_KEY" and existing and re.fullmatch("[a-f0-9]{64}",existing) and existing==pair.get(before[peer/".env"],k):
+            continue
+        if any(pair.get(text,k) for text in before.values()):
+            return "changed"
+        value=secret if target=="crm" else secrets.token_hex(32)
+        for path in after:
+            after[path]=pair.update(after[path],k,value)
+    after[source/".env"]=pair.update(after[source/".env"],address,url)
+
+    def verify(applied):
+        for folder,name,files in services:
+            active,live=pairing.runtime(folder,name)
+            text=(after if applied else before)[folder/".env"]
+            if files!=active or any(live.get(k,"")!=pair.get(text,k) for k in keys):
+                return False
+            if name=="flow" and live.get(address,"")!=pair.get(text,address):
+                return False
+        return not applied or flow_probe(target) and (target!="desk" or desk_probe("flow"))
     return pairing.commit_settings(job_id,"settings",before,after,services,verify)

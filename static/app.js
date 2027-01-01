@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.13.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.14.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -252,8 +252,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.13.0'){
-      body.append(el('p','Перезапустите агент версии 0.13.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.14.0'){
+      body.append(el('p','Перезапустите агент версии 0.14.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -275,7 +275,12 @@ function confirmJob(action,product,target=''){
       row.append(icon(id),el('strong',name(id)),pill(find(id).status))
       body.append(row)
     }
-    if(product==='flow')body.append(el('h3','2. Подключите Flow к Desk'),el('p','Нужны Flow 0.2.0 и Desk 0.6.1 или новее. Агент сохранит настройки, создаст отдельный ключ для чтения номера, категории и приоритета обращений, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
+    if(product==='flow'){
+      const help={forms:'Forms 0.7.0. Разрешите передачу новых ответов в редакторе конкретной анкеты и опубликуйте её.',
+        desk:'Для чтения нужен Desk 0.6.1. Для создания обращений нужен Desk 0.7.0 и отдельное разрешение ниже.',
+        crm:'Создайте в CRM отдельный ключ flow с единственным правом orders:create. Агент проверит права через API.'}
+      body.append(el('h3','2. Подключите Flow к '+name(target)),el('p',help[target]+' Нужен Flow 0.4.0. Агент сохранит настройки, перезапустит изменённые приложения и проверит доступ. Уже заданные ключи сохранятся.'))
+    }
     else if(product==='monitor')body.append(el('h3','2. Подключите Monitor к Desk'),el('p','Нужны Monitor 0.2.0 и Desk 0.6.0 или новее. Агент сохранит копии настроек, создаст отдельный ключ, перезапустит оба приложения и проверит доступ. Уже заданные ключи сохранятся.'))
     else body.append(el('h3','2. Подключите локальную сеть'),el('p','Нужны стандартные сети Docker Compose. Агент проверит сеть назначения, сохранит копию, обновит .env и перезапустит '+name(product)+'. Существующее подключение сохранится без изменений.'))
     if([product,target].some(id=>agent.projects[id]!=='local')){
@@ -294,7 +299,13 @@ function confirmJob(action,product,target=''){
   if(!(action==='connect'&&['monitor','flow'].includes(product))&&['update','connect','backup'].includes(action))body.append(el('p',product==='crm'?'Для проверки дампа PostgreSQL нужен дополнительный диск для временной базы.':'Во время копирования контейнер будет ненадолго остановлен.'))
   body.append(el('p','Команда относится к локальному проекту Bazaltix-'+name(product)+' рядом с Hub. Адрес из настроек мониторинга не меняет цель операции.'))
   const form=el('form'),key=el('input')
-  if(target==='crm'&&['desk','portal'].includes(product)){
+  if(product==='flow'&&target==='desk'){
+    const label=el('label','','consent')
+    key.type='checkbox'
+    label.append(key,el('span','Также разрешить создание обращений в Desk. Существующий ключ чтения сохранится.'))
+    form.append(label)
+  }
+  if(target==='crm'&&['desk','portal','flow'].includes(product)){
     const label=el('label','Ключ CRM для '+name(product)+' · проверим права в локальной CRM и сохраним в .env приложения')
     key.type='password';key.required=true;key.autocomplete='off';key.pattern='bzk_[a-f0-9]{64}';key.maxLength=68
     label.append(key);form.append(label)
@@ -310,7 +321,7 @@ function confirmJob(action,product,target=''){
     e.preventDefault()
     if(submit.disabled)return
     submit.disabled=true
-    const secret=key.value;key.value=''
+    const secret=key.type==='checkbox'?(key.checked?'write':''):key.value;key.value=''
     try{
       const answer=await api('agent','POST',{...job,secret})
       agent.jobs.unshift(answer.job)
@@ -361,7 +372,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.13.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.14.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

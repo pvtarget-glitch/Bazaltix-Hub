@@ -9,7 +9,7 @@ const registration={first:'Только первая организация',fal
 const configTitle=k=>configLabels[k]||'Локальный порт'
 const configValue=(k,v)=>k==='ALLOW_REGISTRATION'?registration[v]:v||'Не задано'
 const configMessages={
-  linked:'Сначала отключите интеграции Monitor и Flow или сохраните прежний порт Desk.',
+  linked:'Порт используется интеграцией Monitor или Flow. Сохраните прежний порт или сначала отключите связь.',
   verified:'Настройки применены и проверены.',
   occupied:'Порт занят или недоступен. Выберите другой порт.',
   changed:'Файл или состояние контейнера изменились. Откройте настройки заново.',

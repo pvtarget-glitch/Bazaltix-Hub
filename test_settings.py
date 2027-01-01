@@ -146,3 +146,48 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("flow",ids)
         main.Pairing(products=ids,enable=True)
         main.InstallPlan(install=ids,sso=ids,links=[])
+
+    def test_flow_writer_preserves_read_key(self):
+        flow=self.hub.parent/"Bazaltix-Flow"
+        flow.mkdir()
+        (flow/".git").mkdir()
+        (self.desk/"compose.yaml").write_text("FLOW_KEY FLOW_WRITE_KEY")
+        values="FLOW_KEY="+"b"*64+"\n"
+        self.path.write_text(values)
+        (flow/".env").write_text(values)
+        with patch.object(settings,"desk_probe",return_value=True),patch.object(settings,"flow_probe",return_value=True):
+            self.assertEqual(settings.connect_flow(31,"desk","write"),"verified")
+        self.assertIn(values,self.path.read_text())
+        key=settings.pair.get(self.path.read_text(),"FLOW_WRITE_KEY")
+        self.assertEqual(len(key),64)
+        self.assertNotEqual(key,"b"*64)
+        self.assertEqual(key,settings.pair.get((flow/".env").read_text(),"FLOW_WRITE_KEY"))
+
+    def test_flow_pair_forms_and_crm(self):
+        for name in ("Forms","Flow","CRM"):
+            folder=self.hub.parent/("Bazaltix-"+name)
+            folder.mkdir()
+            (folder/".git").mkdir()
+            (folder/".env").write_text("ADMIN_PASSWORD=test\n")
+            (folder/"compose.yaml").write_text("FORMS_FLOW_KEY")
+        flow=self.hub.parent/"Bazaltix-Flow"/".env"
+        original=pairing.command
+        def command(folder,*args,**kwargs):
+            if "port" in args:
+                return "127.0.0.1:"+("8090" if folder.name.endswith("Forms") else "8080")
+            return original(folder,*args,**kwargs)
+        with patch.object(pairing,"command",side_effect=command),patch.object(settings,"flow_probe",return_value=True):
+            self.assertEqual(settings.connect_flow(41,"forms",""),"verified")
+            self.assertIn("FORMS_URL=http://127.0.0.1:8090",flow.read_text())
+            self.assertEqual(settings.pair.get(flow.read_text(),"FORMS_FLOW_KEY"),
+                             settings.pair.get((self.hub.parent/"Bazaltix-Forms"/".env").read_text(),"FORMS_FLOW_KEY"))
+            with patch("http.client.HTTPConnection") as conn:
+                response=conn.return_value.getresponse.return_value
+                response.status=200
+                response.read.return_value=b'{"service":"crm","scopes":["orders:status"]}'
+                key="bzk_"+"b"*64
+                self.assertEqual(settings.connect_flow(42,"crm",key),"preflight")
+                self.assertNotIn(key,flow.read_text())
+                response.read.return_value=b'{"service":"crm","scopes":["orders:create"]}'
+                self.assertEqual(settings.connect_flow(43,"crm",key),"verified")
+                self.assertEqual(settings.pair.get(flow.read_text(),"CRM_KEY"),key)
