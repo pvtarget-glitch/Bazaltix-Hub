@@ -66,6 +66,28 @@ def docker(*args):
                   stdout=sp.PIPE,stderr=sp.STDOUT,timeout=12).stdout
 
 
+def network_checks():
+    # Report only the shared-network decision, never container metadata.
+    fmt='{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Networks}}'
+    result=sp.run(["docker","ps","--filter","status=running","--format",fmt],
+                  stdout=sp.PIPE,stderr=sp.DEVNULL,text=True,timeout=2,check=True)
+    found={}
+    for line in result.stdout.splitlines():
+        fields=line.split("|")
+        if len(fields)!=3:
+            continue
+        project,service,networks=fields
+        pid=project.removeprefix("bazaltix-")
+        if pid in agent.NAMES and project=="bazaltix-"+pid and service==("api" if pid=="crm" else pid):
+            found.setdefault(pid,[]).append(set(networks.split(","))-{"","bridge","host","none"})
+    checks={}
+    for pair in agent.CONNECTIONS:
+        left,right=pair.split(":")
+        if len(found.get(left,[]))==len(found.get(right,[]))==1:
+            checks[pair]="shared" if found[left][0]&found[right][0] else "separate"
+    return checks
+
+
 def containers():
     fmt='{{.ID}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Size}}'
     rows={}
@@ -230,13 +252,18 @@ def storage_request(msg):
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
+    if msg=={"op":"networks"}:
+        try:
+            return dict(networks=network_checks())
+        except (OSError,sp.SubprocessError,UnicodeError):
+            return dict(networks={})
     if msg=={"op":"status"}:
         try:
             space=agent.storage().space()
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.6.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.7.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -284,7 +311,9 @@ def dispatch(msg):
         raise ValueError()
     if action!="connect" and target:
         raise ValueError()
-    if (target=="analytics" and not re.fullmatch("[a-f0-9]{64}",secret)) or (target!="analytics" and secret):
+    pattern=("[a-f0-9]{64}" if target=="analytics" else
+             "bzk_[a-f0-9]{64}" if target=="crm" and pid in agent.CRM_SCOPES else "")
+    if not isinstance(secret,str) or not re.fullmatch(pattern,secret):
         raise ValueError()
     if install_state(pid)!=("absent" if action=="install" else "local"):
         return {"error":"Проверьте папку проекта рядом с Hub"}

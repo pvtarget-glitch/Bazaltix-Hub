@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.6.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.7.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -48,6 +48,24 @@ Hub проверяет только перечисленные адреса пр
 
 Во вкладке «Интеграции» выберите пары для наблюдения. Доступность сервисов и совпадение имён событий не подтверждают передачу данных. Проверьте её тестовым документом или заказом.
 
+### Карта связей в 0.7.0
+
+В «Интеграциях» выберите приложение или нажмите на его карточку в паре. Фильтр «Проверить» выделяет пары с недоступной стороной, незаданным адресом или разными сетями. «Наблюдать» включает локальную историю до 20 изменений версий, доступности и сети этой пары. «Снять с контроля» прекращает запись и сохраняет историю. Текущие проверки продолжатся для всех приложений. Во время обслуживающих операций измерения пары пропускаются. После обновления нажмите «Проверить связи» в операции или дождитесь очередного замера через минуту.
+
+Агент проверяет общие пользовательские сети запущенных контейнеров стандартных проектов Compose на этом хосте. Для CRM учитывается только сервис api. Если агент отключён, контейнер не найден или экземпляров несколько, сеть остаётся непроверенной. Для внешних HTTPS-адресов общая локальная сеть может не требоваться. Эта проверка не выполняет запросы от имени клиента. Откройте «Как проверить» и пройдите указанный для пары сценарий на тестовых данных.
+
+### Подключение к локальной CRM
+
+Обновите Hub и агент до одной версии. В «Интеграциях» нажмите «Подключение» для нужной пары. Используйте доверенные соседние каталоги с официальным HTTPS origin, запущенную CRM и стандартную сеть bazaltix-crm_default. Владелец CRM выдаёт отдельные ключи в «API и Webhooks».
+
+| Приложение | Действия мастера | Что требуется |
+| --- | --- | --- |
+| Forms | Подключает сеть | В Forms → Интеграции сохраните http://api:3000 и ключ с правом `orders:create`. Включите создание заказов в выбранной форме и опубликуйте её. |
+| Desk | Проверяет ключ, подключает сеть и сохраняет CRM_KEY | Только `orders:create` и `orders:status` вместе |
+| Portal | Проверяет ключ, подключает сеть и сохраняет CRM_KEY | `orders:status`, дополнительно `orders:documents` для PDF |
+
+Для Desk и Portal агент сверяет хеш ключа и права в PostgreSQL локальной CRM до изменения настроек. Секрет передаётся агенту через локальное соединение TLS и дочернему процессу через стандартный ввод. Ключ хранится в .env приложения и может попасть в его последующие резервные копии. Агент не заменяет уже заданное подключение. Если при запуске произошла ошибка, проверьте восстановленный .env и повторите ./setup.sh в каталоге продукта. Подключение Desk к Forms и размещение каталога форм в CMS выполняются вручную.
+
 ## Управление из браузера
 
 ### Запуск в фоне через systemd
@@ -60,7 +78,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.6.0** в шапке и надпись **Агент подключён · v0.6.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.7.0** в шапке и надпись **Агент подключён · v0.7.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -188,6 +206,9 @@ python3 agent.py connect portal docs
 python3 agent.py connect docs crm
 python3 agent.py connect docs forms
 python3 agent.py connect forms analytics
+python3 agent.py connect forms crm
+python3 agent.py connect desk crm
+python3 agent.py connect portal crm
 ```
 
 Первый продукт перезапускается. Агент проверяет наличие сети второго продукта, сохраняет копию первого и меняет его .env. При ошибке запуска он возвращает прежний файл. Уже настроенную связь можно изменить вручную в .env. Для Forms → Analytics понадобится [ключ Analytics](https://github.com/pvtarget-glitch/Bazaltix-Analytics/blob/main/INTEGRATIONS.md), при работе через CLI введите его в терминале. Для других пар может потребоваться вход в целевой продукт. Остальные связи настраиваются напрямую в приложениях.
@@ -212,9 +233,11 @@ python main.py
 
 ## English
 
+Version 0.7.0 adds a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
+
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.6.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.7.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -204,15 +204,37 @@ async def send_desktop(messages):
             pass  # The in-panel event is already durable.
 
 
+def observe_links(db,results,networks,now,maintenance):
+    rows={r["id"]:r for r in results}
+    for pair, in db.execute("SELECT pair FROM links"):
+        if pair not in PAIRS:
+            continue
+        a,b=pair.split(":")
+        if a in maintenance or b in maintenance or a not in rows or b not in rows:
+            continue
+        snapshot=tuple(rows[pid][field] for pid in (a,b) for field in ("status","version"))+(networks.get(pair,"unknown"),)
+        last=db.execute("SELECT src,sv,dst,dv,network FROM link_history WHERE pair=? ORDER BY id DESC LIMIT 1",(pair,)).fetchone()
+        if last!=snapshot:
+            db.execute("INSERT INTO link_history(at,pair,src,sv,dst,dv,network) VALUES(?,?,?,?,?,?,?)",(now,pair,*snapshot))
+            db.execute("DELETE FROM link_history WHERE pair=? AND id NOT IN (SELECT id FROM link_history WHERE pair=? ORDER BY id DESC LIMIT 20)",(pair,pair))
+
+
 async def refresh():
     async with lock:
         async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
             agent,*results = await asyncio.gather(agent_request("status"),*(limited(client,p) for p in PORTS))
+        networks={}
+        if agent.get("connected") and agent.get("version")==VERSION:
+            try:
+                networks=(await agent_request("networks")).get("networks",{})
+            except HTTPException:
+                pass
         maintenance={j["product"] for j in agent["jobs"] if j["state"]=="running"
                      and j["action"] in ("backup","update","connect")}
         now = int(time.time())
         with closing(sqlite3.connect(DB)) as db, db:
             messages=collect(db,agent,read_reports())
+            observe_links(db,results,networks,now,maintenance)
             for row in results:
                 pid = row["id"]
                 kind=observe(db,row,now,pid in maintenance)
@@ -225,7 +247,7 @@ async def refresh():
                     db.execute("INSERT INTO history VALUES(?,?,?,?,?)",(now,pid,*new))
                     db.execute("INSERT OR REPLACE INTO current VALUES(?,?,?,?)",(pid,*new))
             db.execute("DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 500)")
-        states.update(time=now,items=results)
+        states.update(time=now,items=results,networks=networks)
         if messages and agent.get("desktop"):
             await send_desktop(messages)
 
@@ -250,6 +272,9 @@ async def lifespan(app):
         CREATE TABLE IF NOT EXISTS current(id TEXT PRIMARY KEY,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS history(at INTEGER,id TEXT,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS links(pair TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS link_history(id INTEGER PRIMARY KEY, at INTEGER,pair TEXT,
+            src TEXT,sv TEXT,dst TEXT,dv TEXT,network TEXT);
+        CREATE INDEX IF NOT EXISTS link_samples ON link_history(pair,id);
         CREATE TABLE IF NOT EXISTS watch(product TEXT PRIMARY KEY,url TEXT,failed INTEGER,notified INTEGER);
         INSERT OR IGNORE INTO watch SELECT id,url,NULL,0 FROM current WHERE status IN ('ok','partial');
         CREATE TABLE IF NOT EXISTS cursors(name TEXT PRIMARY KEY,value TEXT);
@@ -415,11 +440,12 @@ async def dashboard(tasks:BackgroundTasks,key=Depends(admin)):
         messages=collect(db,agent,reports)
         db.row_factory=sqlite3.Row
         history=list(map(dict,db.execute("SELECT * FROM history ORDER BY rowid DESC LIMIT 50")))
+        changes=list(map(dict,db.execute("SELECT * FROM link_history ORDER BY id DESC")))
         links=[row[0] for row in db.execute("SELECT pair FROM links")]
         alerts=list(map(dict,db.execute("SELECT * FROM alerts ORDER BY id DESC")))
     if messages and agent.get("desktop"):
         tasks.add_task(send_desktop,messages)
-    return dict(**states,history=history,pairs=PAIRS,links=links,reports=reports,version=VERSION,
+    return dict(**states,history=history,changes=changes,pairs=PAIRS,links=links,reports=reports,version=VERSION,
                 agent=agent,alerts=alerts)
 
 
@@ -454,7 +480,7 @@ class Operation(BaseModel):
     action: str = Field(pattern=r"^(install|backup|check|update|connect)$")
     product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
     target: str = Field(default="",max_length=16)
-    secret: str = Field(default="",max_length=64)
+    secret: str = Field(default="",max_length=68)
     approval: str = Field(default="",max_length=129)
 
 
@@ -540,7 +566,7 @@ async def agent_status(key=Depends(admin)):
 
 @app.post("/api/agent")
 async def start(data:Operation,key=Depends(admin)):
-    if data.action=="update" and (await agent_request("status")).get("version")!=VERSION:
+    if data.action in ("update","connect") and (await agent_request("status")).get("version")!=VERSION:
         raise HTTPException(409,"Перезапустите агент той же версии, что и Hub")
     if data.action=="connect" and data.product+":"+data.target not in PAIRS:
         raise HTTPException(400,"Неизвестная связь")

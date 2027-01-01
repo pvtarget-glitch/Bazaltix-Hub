@@ -216,7 +216,27 @@ def check(pid,folder,url):
     return head,tip
 
 
-CONNECTIONS={"portal:docs","portal:desk","docs:forms","docs:crm","forms:analytics"}
+CONNECTIONS={"portal:docs","portal:desk","docs:forms","docs:crm","forms:analytics",
+             "portal:crm","desk:crm","forms:crm"}
+CRM_SCOPES={"portal":{"orders:status"},"desk":{"orders:create","orders:status"}}
+
+
+def crm_key(pid):
+    key=input() if os.environ.get("BZ_AGENT_PIPE")=="1" else getpass.getpass("Ключ CRM: ")
+    if not re.fullmatch("bzk_[a-f0-9]{64}",key):
+        raise ValueError("Неверный формат ключа CRM")
+    crm=ROOT.parent/"Bazaltix-CRM"
+    if (crm.is_symlink() or not (crm/".git").is_dir() or
+        call(crm,"git","remote","get-url","origin").removesuffix(".git")!="https://github.com/pvtarget-glitch/Bazaltix-CRM"):
+        raise ValueError("Проверьте установку CRM")
+    digest=hashlib.sha256(key.encode()).hexdigest()
+    sql=f"SELECT unnest(scopes) FROM integration_keys WHERE digest='{digest}'"
+    scopes=set(call(crm,"docker","compose","exec","-T","db","psql","-XAt","-U","crm","-d","crm","-c",sql).splitlines())
+    required=CRM_SCOPES[pid]
+    allowed=required|({"orders:documents"} if pid=="portal" else set())
+    if not required<=scopes<=allowed:
+        raise ValueError("Проверьте права отдельного ключа CRM для "+NAMES[pid])
+    return key
 
 
 def connect(folder,pid,target):
@@ -225,6 +245,9 @@ def connect(folder,pid,target):
     env=folder/".env"
     if env.is_symlink() or not (folder/f"compose.{target}.yaml").is_file():
         raise ValueError("Нужна стандартная установка с поддержкой этой связи")
+    marker=folder/".forms-network"
+    if pid=="forms" and target=="crm" and (marker.is_symlink() or marker.exists()):
+        raise ValueError("Проверьте существующий файл .forms-network")
     original=env.read_text()
     prefix=target.upper()
     if re.search(r"(?m)^\s*(?:export\s+)?"+prefix+r"_(?:URL|NETWORK|KEY)[ \t]*=[ \t]*[^\s#]",original):
@@ -232,13 +255,15 @@ def connect(folder,pid,target):
     network="bazaltix-"+target+"_default"
     call(folder,"docker","network","inspect",network)
     fields={prefix+"_NETWORK":network}
+    if target=="crm" and pid in CRM_SCOPES:
+        fields["CRM_KEY"]=crm_key(pid)
     if target=="analytics":
         secret=input() if os.environ.get("BZ_AGENT_PIPE")=="1" else getpass.getpass("Ключ Analytics для Forms: ")
         if not re.fullmatch("[a-f0-9]{64}",secret):
             raise ValueError("Ожидается ключ из 64 символов")
         fields.update(ANALYTICS_URL="http://analytics:8130",ANALYTICS_KEY=secret)
     backup(pid,folder)
-    if env.read_text()!=original:
+    if env.is_symlink() or env.read_text()!=original:
         raise ValueError("Файл .env изменился во время копирования")
     lines=[line for line in original.splitlines() if line.partition("=")[0].strip() not in fields]
     lines.extend(k+"="+v for k,v in fields.items())

@@ -45,6 +45,18 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["input"],key+"\n")
         self.assertNotIn(key,str(bridge.dispatch({"op":"status"})))
 
+    def test_crm_key_restricted_to_expected_pairs(self):
+        key="bzk_"+"b"*64
+        body=dict(op="start",action="connect",product="portal",target="crm",secret=key)
+        with patch.object(bridge,"install_state",return_value="local"),patch("bridge.threading.Thread"):
+            for change in (dict(secret=""),dict(secret="a"*64),dict(product="forms"),dict(product="docs")):
+                with self.assertRaises(ValueError):
+                    bridge.dispatch({**body,**change})
+            response=bridge.dispatch(body)
+            self.assertIn("job",response)
+            self.assertNotIn(key,str(response))
+            self.assertNotIn(key,str(bridge.dispatch({"op":"status"})))
+
     def test_docker_metrics(self):
         rows="a1234567bcde|bazaltix-crm|db|running|42kB (virtual 395MB)\n"
         rows+="0123456789ab|other|web|running|1GB\n"

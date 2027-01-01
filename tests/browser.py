@@ -126,6 +126,19 @@ def initialize():
     a.locator("#cards .listrow").first.get_by_text("Проверено на копии",exact=False).wait_for()
     assert (forms/"updated").exists() and list((root/"bazaltix-backups").glob("forms-*/manifest.json"))
     tab("Интеграции")
+    assert a.locator(".pair-card").count()==11
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    a.select_option(".link-filter select","portal")
+    assert a.locator(".pair-card").count()==3
+    a.locator(".pair-card").filter(has_text="Заказы и документы").get_by_text("Наблюдать",exact=True).click()
+    a.get_by_text("Снять с контроля",exact=True).wait_for()
+    a.locator(".link-filter button").filter(has_text="Наблюдаемые").click()
+    assert a.locator(".pair-card").count()==1
+    a.get_by_text("Как проверить",exact=True).click()
+    a.locator("#body .service-check").nth(2).wait_for()
+    a.click("#close")
+    a.select_option(".link-filter select","")
+    a.locator(".link-filter button").filter(has_text="Все").click()
     a.get_by_text("Подключение",exact=True).first.click()
     secret=secrets.token_hex(32)
     a.fill("#body input",secret)

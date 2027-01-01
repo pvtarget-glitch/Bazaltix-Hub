@@ -166,28 +166,9 @@ function render(){
       row.append(icon(h.id),el('strong',name(h.id)),el('small',h.url),el('code',h.version),pill(h.status),el('small',stamp(h.at),'push'));cards.append(row)
     }
   }else if(page==='links'){
-    $('info').textContent='Выберите связи для наблюдения. Hub проверяет доступность обеих сторон и общие события манифестов. Ключи и фактическую доставку проверяйте в приложениях.'
-    for(const pair of data.pairs){
-      const [a,b]=pair.split(':'),src=find(a),dst=find(b),watch=data.links.includes(pair)
-      const row=el('div','','row listrow bz-card')
-      const common=src.manifest?.publishes.filter(s=>dst.manifest?.accepts.includes(s))||[]
-      row.append(icon(a),el('strong',name(a)+' → '+name(b)),icon(b),el('small',watch?(online(src)&&online(dst)?'Оба доступны':'Проверьте сервисы'):'Без наблюдения'),el('code',common.join(', ')))
-      row.append(button(watch?'Снять с контроля':'Наблюдать',async()=>{await api('links/'+pair+'?enabled='+!watch,'PUT');await load()},'push'))
-      if(['portal:docs','portal:desk','docs:forms','docs:crm','forms:analytics'].includes(pair)){
-        row.append(button('Подключение',()=>{
-          if(agent.connected)return confirmJob('connect',a,b)
-          $('heading').textContent=name(a)+' → '+name(b)
-          $('body').replaceChildren(el('p','Для стандартных Docker-сетей на одном компьютере. Команда из каталога Hub проверит сеть, создаст копию, обновит .env и перезапустит '+name(a)+'. Существующие настройки не заменяются.'),
-            command('python3 agent.py connect '+a+' '+b))
-          if(b==='analytics')$('body').append(el('p','Подготовьте ключ в разделе «Счётчик и цели». Введите его только в терминале.'))
-          $('detail').showModal()
-        }))
-      }
-      if(pair==='forms:analytics')row.append(link('Настройка',repo(b)+'/blob/main/INTEGRATIONS.md'))
-      cards.append(row)
-    }
+    showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.6.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.7.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -259,8 +240,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.6.0'){
-      body.append(el('p','Перезапустите агент версии 0.6.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.7.0'){
+      body.append(el('p','Перезапустите агент версии 0.7.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -272,7 +253,11 @@ function confirmJob(action,product,target=''){
     body.append(auditText(product,report))
   }
   if(action==='connect'){
-    body.append(el('h3','1. Проверьте приложения'))
+    if(agent.version!==data.version){
+      body.append(el('p','Обновите и перезапустите агент Hub.'))
+      return
+    }
+    body.append(el('p',recipes[product+':'+target][1]),el('h3','1. Проверьте приложения'))
     for(const id of [product,target]){
       const row=el('p','','row')
       row.append(icon(id),el('strong',name(id)),pill(find(id).status))
@@ -295,6 +280,11 @@ function confirmJob(action,product,target=''){
   if(['update','connect','backup'].includes(action))body.append(el('p',product==='crm'?'Для проверки дампа PostgreSQL нужен дополнительный диск для временной базы.':'Во время копирования контейнер будет ненадолго остановлен.'))
   body.append(el('p','Команда относится к локальному проекту Bazaltix-'+name(product)+' рядом с Hub. Адрес из настроек мониторинга не меняет цель операции.'))
   const form=el('form'),key=el('input')
+  if(target==='crm'&&['desk','portal'].includes(product)){
+    const label=el('label','Ключ CRM для '+name(product)+' · проверим права в локальной CRM и сохраним в .env приложения')
+    key.type='password';key.required=true;key.autocomplete='off';key.pattern='bzk_[a-f0-9]{64}';key.maxLength=68
+    label.append(key);form.append(label)
+  }
   if(target==='analytics'){
     const label=el('label','Ключ из Analytics → Счётчик и цели → Подключить Bazaltix Forms и CRM')
     key.type='password';key.required=true;key.autocomplete='off';key.pattern='[a-f0-9]{64}';key.maxLength=64
@@ -338,7 +328,12 @@ function operationList(){
     if(['verify','restore','trial','clean'].includes(job.action))archiveResult(row,job)
     if(job.state==='missed')row.append(el('p','Опоздание больше 15 минут. Создайте копию вручную в удобное время.'))
     if(job.state==='interrupted')row.append(el('p','Агент перезапустился во время операции. Проверьте состояние приложения.'))
-    if(job.state==='done'&&job.action==='connect')row.append(el('p','Отправьте пробные данные и проверьте их в целевом приложении.'))
+    if(job.state==='done'&&['connect','update'].includes(job.action)){
+      if(job.action==='connect')row.append(el('p',recipes[job.product+':'+job.target]?.[1]||'Проверьте доставку.'))
+      row.append(button('Проверить связи',async()=>{
+        linkProduct=job.product;linkMode='all';page='links';render();await load(true)
+      }))
+    }
     if(job.state==='done'&&['update','install'].includes(job.action))row.append(el('p','Проверьте состояние и версию после запуска контейнеров.'))
     $('cards').append(row)
   }
@@ -348,7 +343,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.6.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.7.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }
