@@ -2,7 +2,7 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
-0.7.0 · Карта связей, проверка общих сетей Docker, история наблюдения и мастера подключения к CRM. Дальше планируется проверка доступности API из контейнера источника.
+0.8.0 · Доступна проверка API из локальных контейнеров, проверка ключей CRM и Analytics и подтверждаемая тестовая доставка без записи рабочих данных.
 
 - [x] **1.** Реализовать каталог и чтение манифестов без доступа к управлению контейнерами.
 - [x] **2.** Показывать состояние сервисов и совместимость версий перед обновлением.
@@ -21,7 +21,7 @@
 
 ## English
 
-0.7.0 · Integration map, network checks, observed changes and local CRM connections. Next step is testing API reachability from the source container.
+0.8.0 · In-container API checks, CRM and Analytics key validation and confirmed test delivery without business writes.
 
 - [x] **1.** Build the catalog and read manifests without container management privileges.
 - [x] **2.** Show service health and version compatibility before upgrades.

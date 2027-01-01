@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -418,6 +418,24 @@ def configure(pair:str,enabled:bool,key=Depends(admin)):
     return {}
 
 
+class Diagnostic(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    delivery: bool=False
+    confirm: str=Field(default="",max_length=32)
+
+
+@app.post("/api/links/{pair}/diagnose")
+async def diagnose(pair:str,body:Diagnostic,key=Depends(admin)):
+    if pair not in PAIRS or pair.startswith("cms:"):
+        raise HTTPException(404)
+    if body.delivery and (pair not in {"forms:crm","desk:crm","forms:analytics"} or body.confirm!=pair):
+        raise HTTPException(400,"Подтвердите тест для выбранной пары")
+    if (await agent_request("status")).get("version")!=VERSION:
+        raise HTTPException(409,"Нужен запущенный агент той же версии, что и Hub")
+    result=await agent_request("diagnose",pair=pair,delivery=body.delivery)
+    return dict(code=result["code"],receipt=result.get("receipt",""),at=int(time.time()))
+
+
 @app.post("/api/refresh")
 async def force(key=Depends(admin)):
     if not lock.locked():
@@ -461,7 +479,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):

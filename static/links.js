@@ -52,7 +52,7 @@ function connectPair(pair){
 function showLinks(){
   $('info').textContent='Статусы показывают доступность по HTTP. Агент отдельно проверяет общую сеть локальных контейнеров. Права и доставку проверьте по инструкции каждой связи.'
   const cards=$('cards'),filters=el('div','','row link-filter')
-  const review=p=>p.split(':').some(id=>!online(find(id)))||data.networks?.[p]==='separate'
+  const review=p=>lastChecks.has(p)&&!passed(lastChecks.get(p).code)||p.split(':').some(id=>!online(find(id)))||data.networks?.[p]==='separate'
   for(const [mode,label] of [['all','Все'],['watch','Наблюдаемые'],['review','Проверить']]){
     const count=data.pairs.filter(p=>mode==='all'||(mode==='watch'?data.links.includes(p):review(p))).length
     filters.append(button(label+' · '+count,()=>{linkMode=mode;render()},mode===linkMode?'primary':''))
@@ -76,8 +76,76 @@ function showLinks(){
       await api('links/'+pair+'?enabled='+!watch,'PUT')
       await load(!watch)
     },'push'),button('Как проверить',()=>linkDetail(pair)))
+    if(a!=='cms'){
+      const last=lastChecks.get(pair)
+      if(last)actions.append(el('small',(passed(last.code)?'API доступен':'Ошибка проверки')+' · '+stamp(last.at)))
+      actions.append(button('Диагностика',()=>probeDialog(pair)))
+    }
     if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair)))
     box.append(route,actions);cards.append(box)
   }
   if(cards.children.length===1)cards.append(el('p','По этому фильтру связей нет.'))
+}
+
+const diagnosis={
+  container:'Не найден единственный работающий контейнер источника. Проверьте проект и имя сервиса в Docker Compose.',
+  missing:'Подключение отключено или адрес не задан в приложении-источнике. Проверьте настройки интеграции.',
+  external:'Задан нестандартный адрес. Автоматическая проверка доступна только внутри штатной сети Compose.',
+  identity:'По адресу отвечает другой продукт. Проверьте имя сервиса и общие сети.',
+  dns:'Имя сервиса не разрешается. Проверьте, что оба контейнера подключены к сети назначения.',
+  refused:'Соединение отклонено. Проверьте запуск целевого API и внутренний порт.',
+  timeout:'Ответ не получен вовремя. Проверьте нагрузку и повторите проверку.',
+  http:'Неожиданный ответ HTTP. Проверьте журнал API и совместимость версий.',
+  invalid:'Формат настроек или ответа не распознан. Проверьте версии приложений и агент.',
+  unavailable:'Сервис или его база недоступны. Проверьте состояние контейнеров и журнал приложения.',
+  absent:'Ключ отсутствует или имеет неверный формат. Сохраните отдельный ключ в приложении-источнике.',
+  unauthorized:'Ключ отклонён. Проверьте, не отозван ли он, и обновите его в источнике.',
+  forbidden:'У ключа нет доступа. Проверьте разрешения интеграции.',
+  scope:'Не хватает прав CRM. Сверьте права ключа с инструкцией для этой пары.',
+  legacy:'Приёмник диагностики не найден. Обновите CRM до 1.1.0-beta.7 или Analytics до 0.4.0.',
+  limited:'Достигнут лимит запросов. Повторите проверку позже.',
+  api:'API назначения отвечает из контейнера. Вход и права пользователя проверяются вручную.',
+  authorized:'API доступен, ключ принят и необходимых прав достаточно.',
+  receipt:'Доставка подтверждена. Получатель проверил тестовое событие и вернул его идентификатор.',
+  mismatch:'Нет корректной квитанции. Проверьте версию и журнал получателя.'
+}
+const lastChecks=new Map()
+const passed=code=>['api','authorized','receipt'].includes(code)
+function probeDialog(pair){
+  const [a,b]=pair.split(':'),route=name(a)+' → '+name(b)
+  const result=el('div','','service-check'),actions=el('div','','row')
+  result.setAttribute('role','status')
+  modal('Диагностика · '+route,el('p','Запросы выполняются из локального контейнера '+name(a)+'. Проверяются стандартные адреса Docker Compose.'),result,actions,el('p',recipes[pair][1]))
+  function draw(){
+    const last=lastChecks.get(pair)
+    result.replaceChildren()
+    if(last){
+      result.append(el('strong',passed(last.code)?'Проверка пройдена':'Нужна проверка'),el('small',' · '+stamp(last.at)),el('p',diagnosis[last.code]||diagnosis.invalid))
+      if(last.receipt)result.append(el('code','ID · '+last.receipt))
+    }
+    actions.replaceChildren(button('Проверить API',()=>run(false),'primary'))
+    if(['forms:crm','desk:crm','forms:analytics'].includes(pair)&&['authorized','receipt'].includes(last?.code)){
+      actions.append(button('Тест доставки',()=>{
+        const what=b==='crm'?'CRM получит синтетический заказ с именем Hub Test и номером 0000000000. Клиент и заказ не сохранятся.':'Analytics получит пробное событие отправки формы. Оно не попадёт в статистику.'
+        actions.replaceChildren(el('p',what+' Проверяется тестовый приёмник, рабочая очередь не используется.'),
+          button('Отправить тест',()=>run(true),'primary'),button('Отмена',draw))
+      }))
+    }
+  }
+  async function run(delivery){
+    actions.replaceChildren(el('p','Проверяем связь…'))
+    result.replaceChildren()
+    try{
+      const answer=await api('links/'+pair+'/diagnose','POST',delivery?{delivery:true,confirm:pair}:{})
+      lastChecks.set(pair,answer)
+      draw()
+      if(page==='links')render()
+    }catch(error){
+      lastChecks.delete(pair)
+      draw()
+      result.append(el('p',error.message,'problem'))
+    }
+  }
+  draw()
+  if(!lastChecks.has(pair))run(false)
 }

@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.7.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.8.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -48,11 +48,27 @@ Hub проверяет только перечисленные адреса пр
 
 Во вкладке «Интеграции» выберите пары для наблюдения. Доступность сервисов и совпадение имён событий не подтверждают передачу данных. Проверьте её тестовым документом или заказом.
 
-### Карта связей в 0.7.0
+### Карта связей в 0.8.0
 
 В «Интеграциях» выберите приложение или нажмите на его карточку в паре. Фильтр «Проверить» выделяет пары с недоступной стороной, незаданным адресом или разными сетями. «Наблюдать» включает локальную историю до 20 изменений версий, доступности и сети этой пары. «Снять с контроля» прекращает запись и сохраняет историю. Текущие проверки продолжатся для всех приложений. Во время обслуживающих операций измерения пары пропускаются. После обновления нажмите «Проверить связи» в операции или дождитесь очередного замера через минуту.
 
 Агент проверяет общие пользовательские сети запущенных контейнеров стандартных проектов Compose на этом хосте. Для CRM учитывается только сервис api. Если агент отключён, контейнер не найден или экземпляров несколько, сеть остаётся непроверенной. Для внешних HTTPS-адресов общая локальная сеть может не требоваться. Эта проверка не выполняет запросы от имени клиента. Откройте «Как проверить» и пройдите указанный для пары сценарий на тестовых данных.
+
+### Диагностика из контейнера в 0.8.0
+
+Владелец Hub открывает **Интеграции → Диагностика** в карточке нужной пары. Требуется локальный агент той же версии. Агент выбирает единственный запущенный контейнер источника по меткам стандартного проекта Compose. Через docker exec он запускает фиксированный Python-скрипт с правами пользователя приложения. Скрипт проверяет настроенный внутренний адрес, доступность API и, при наличии поддержки, ключ. Ответы сервисов и ключи в Hub не передаются. Результат виден до перезагрузки вкладки. Для обновления результата нажмите «Проверить API».
+
+| Направление | Проверка | Тест доставки |
+| --- | --- | --- |
+| Forms → CRM | orders:create | Да |
+| Desk → CRM | orders:create и orders:status | Да |
+| Portal → CRM | orders:status | Нет |
+| Forms → Analytics | Ключ партнёра | Да |
+| Docs → Forms, Docs → CRM, Desk → Forms, Portal → Docs, Portal → Desk | Доступность API | Нет |
+
+Нужны CRM 1.1.0-beta.7 и Analytics 0.4.0 для проверки ключей соответствующих продуктов. В Forms учитываются сохранённые настройки CRM из data/settings.json. Для CMS и нестандартных адресов используйте «Как проверить». Для пар с интерактивным входом права учётной записи проверяйте в приложении.
+
+После успешной проверки ключа выберите «Тест доставки» и подтвердите отправку синтетического события. Приёмник проверяет запрос и возвращает идентификатор. Тест не создаёт клиентские записи, заказы или конверсии. Он не проходит рабочую очередь источника и не проверяет сохранение в целевой базе.
 
 ### Подключение к локальной CRM
 
@@ -78,7 +94,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.7.0** в шапке и надпись **Агент подключён · v0.7.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.8.0** в шапке и надпись **Агент подключён · v0.8.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -233,11 +249,13 @@ python main.py
 
 ## English
 
-Version 0.7.0 adds a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
+Version 0.8.0 adds owner-only API checks from standard local Compose containers. The agent runs a fixed Python probe as UID 10001. CRM and Analytics keys stay in the source container during checks. Confirmed synthetic events use dedicated endpoints and a matching receipt. They do not exercise queues or create business records.
+
+Version 0.7.0 added a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.7.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.8.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

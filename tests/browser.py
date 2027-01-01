@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -36,7 +36,10 @@ with ExitStack() as stack:
     executable(tools/"notify-send",'echo "$@" >> "$HOME/notifications"\n')
     executable(tools/"docker",r'''
 case "$1" in
- ps) echo '123456789abc|bazaltix-forms|forms|running|32kB (virtual 101MB)' ;;
+ exec) cat >/dev/null
+       if [ -n "${11:-}" ]; then echo receipt; else echo authorized; fi ;;
+ ps) if [ "$3" = "status=running" ] && [ "$4" = "--filter" ]; then echo '123456789abc'; exit 0; fi
+     echo '123456789abc|bazaltix-forms|forms|running|32kB (virtual 101MB)' ;;
  stats) echo '123456789abc|2.3%|45MiB / 3GiB' ;;
  logs) echo 'Data ready'; echo 'Authorization: private-value' ;;
  network|stop|start|rm|image) : ;;
@@ -127,6 +130,11 @@ def initialize():
     assert (forms/"updated").exists() and list((root/"bazaltix-backups").glob("forms-*/manifest.json"))
     tab("Интеграции")
     assert a.locator(".pair-card").count()==11
+    a.locator(".pair-card").filter(has_text="Заявки в заказы").get_by_text("Диагностика",exact=True).click()
+    a.get_by_text("Тест доставки",exact=True).click()
+    a.get_by_text("Отправить тест",exact=True).click()
+    a.locator("#body code").filter(has_text="ID ·").wait_for()
+    a.click("#close")
     assert a.evaluate("document.documentElement.scrollWidth")<=375
     a.select_option(".link-filter select","portal")
     assert a.locator(".pair-card").count()==3
