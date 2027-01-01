@@ -1,6 +1,10 @@
 'use strict'
+const manualNotify=pair=>pair.endsWith(':notify')&&pair!=='flow:notify'
 let linkProduct='',linkMode='all'
 const recipes={
+  'monitor:notify':['Состояние сервисов','В Notify добавьте источник Monitor. В .env Monitor задайте NOTIFY_URL=http://127.0.0.1:8170 и NOTIFY_KEY. Перезапустите Monitor. Добавьте правило service.test и выполните проверку канала.'],
+  'desk:notify':['Новые обращения','Добавьте источник Desk и правило ticket.created. Задайте NOTIFY_NETWORK=bazaltix-notify_default и NOTIFY_KEY в .env Desk. Запустите ./setup.sh в Desk и создайте обращение.'],
+  'crm:notify':['Заказы и этапы','Разрешите HTTPS-адрес /api/v1/crm/CRM в WEBHOOK_TARGETS. Создайте вебхук в CRM. В Notify создайте подписанный источник CRM с его секретом и правилом crm.order.created.v1.'],
   'flow:notify':['Уведомления','В Notify добавьте получателя и правило для источника Flow. Укажите такое же событие в действии Notify сценария.'],
   'flow:forms':['Новые ответы','В Forms включите «Передавать новые ответы в Flow» и опубликуйте форму. В Flow выберите анкету и сопоставьте поля.'],
   'flow:crm':['Клиент и заказ','Выберите в Flow действие CRM, укажите название, имя и телефон. Для проверки создайте тестовый ответ.'],
@@ -44,11 +48,12 @@ function linkDetail(pair){
   for(const h of history){
     const row=el('div','','service-check')
     row.append(el('small',stamp(h.at)),el('p',name(a)+' '+h.sv+' · '+labels[h.src]+' → '+name(b)+' '+h.dv+' · '+labels[h.dst]))
-    if(a!=='cms'&&a!=='monitor'&&a!=='flow')row.append(networkTag(h.network))
+    if(!manualNotify(pair)&&a!=='cms'&&a!=='monitor'&&a!=='flow')row.append(networkTag(h.network))
     body.append(row)
   }
 }
 function connectPair(pair){
+  if(manualNotify(pair))return modal(routeName(pair),el('p',recipes[pair][1]),link('Инструкция',repo(pair.split(':')[0])))
   const [a,b]=pair.split(':')
   if(agent.connected)return confirmJob('connect',a,b)
   if(a==='flow')return modal(routeName(pair),el('p','Запустите локальный агент Hub или настройте подключение по инструкции.'),link('Инструкция',repo('flow')))
@@ -77,13 +82,13 @@ function showLinks(){
     const box=el('section','','bz-card pair-card'),route=el('div','','pair-route'),actions=el('div','','row')
     route.append(endpoint(a),el('span',recipes[pair][0],'pair-path'),endpoint(b))
     const events=find(a).manifest?.publishes.filter(e=>find(b).manifest?.accepts.includes(e))||[]
-    if(a!=='cms'&&a!=='monitor'&&a!=='flow')actions.append(networkTag(data.networks?.[pair]))
+    if(!manualNotify(pair)&&a!=='cms'&&a!=='monitor'&&a!=='flow')actions.append(networkTag(data.networks?.[pair]))
     if(events.length)actions.append(el('code',events.join(', ')))
     actions.append(button(watch?'Снять с контроля':'Наблюдать',async()=>{
       await api('links/'+pair+'?enabled='+!watch,'PUT')
       await load(!watch)
     },'push'),button('Как проверить',()=>linkDetail(pair)))
-    if(a!=='cms'){
+    if(a!=='cms'&&!manualNotify(pair)){
       const last=lastChecks.get(pair)
       if(last)actions.append(el('small',(passed(last.code)?'API доступен':'Ошибка проверки')+' · '+stamp(last.at)))
       actions.append(button('Диагностика',()=>probeDialog(pair)))

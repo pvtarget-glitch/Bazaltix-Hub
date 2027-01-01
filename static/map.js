@@ -71,7 +71,11 @@ function drawMap(surface,svg,pairs){
     if(!s||!t)continue
     const dx=Math.sign(t.x-s.x),dy=Math.sign(t.y-s.y)
     let d
-    if(pair==='flow:forms'){
+    if(pair==='crm:notify'){
+      d='M '+(s.x+s.w*.76)+' '+(s.y-s.h)+' v -11 H '+(t.x-t.w*.6)+' V '+(t.y+t.h)
+    }else if(pair==='monitor:notify'){
+      d='M '+s.x+' '+(s.y-s.h)+' V 10 H '+t.x+' V '+(t.y-t.h)
+    }else if(pair==='flow:forms'){
       const x=base.width-6,y=t.y-t.h-16
       d='M '+(s.x+s.w*.95)+' '+(s.y+s.h)+' V '+(s.y+s.h+14)+' H '+x+' V '+y+' H '+(t.x+t.w*.82)+' V '+(t.y-t.h)
     }else if(pair==='cms:analytics'){
@@ -90,11 +94,11 @@ function drawMap(surface,svg,pairs){
     const group=svgTag('g',{'class':'edge '+edgeState(pair),'data-pair':pair})
     const path=svgTag('path',{d,'class':'edge-stroke'})
     const hit=svgTag('path',{d,'class':'edge-hit'})
-    if(pair==="flow:forms")hit.setAttribute("style","stroke-width:6px")
+    if(pair==="flow:forms"||pair==='crm:notify')hit.setAttribute("style","stroke-width:6px")
     const title=svgTag('title',{})
     title.textContent=routeName(pair)+' · '+recipes[pair][0]
     group.append(title,path,hit);svg.append(group)
-    const dist=path.getTotalLength()/2,pt=path.getPointAtLength(dist),next=path.getPointAtLength(dist+1)
+    const dist=path.getTotalLength()*(pair==='crm:notify' ? .30 : .5),pt=path.getPointAtLength(dist),next=path.getPointAtLength(dist+1)
     const angle=Math.atan2(next.y-pt.y,next.x-pt.x)*180/Math.PI
     const arrow=svgTag('path',{d:'M -4 -5 L 2 0 L -4 5',transform:'translate('+pt.x+' '+pt.y+') rotate('+angle+')','class':'edge-arrow'})
     group.append(arrow,svgTag('circle',{cx:pt.x,cy:pt.y,r:12,fill:'transparent',stroke:'none'}))
@@ -123,12 +127,12 @@ function mapRoutePanel(panel,pair){
     row.append(icon(id),el('strong',name(id)),pill(find(id).status))
     panel.append(row)
   }
-  if(a!=='cms'&&a!=='monitor'&&a!=='flow')panel.append(networkTag(data.networks?.[pair]))
+  if(!manualNotify(pair)&&a!=='cms'&&a!=='monitor'&&a!=='flow')panel.append(networkTag(data.networks?.[pair]))
   if(last)panel.append(el('p',(diagnosis[last.code]||diagnosis.invalid)+' · '+stamp(last.at)))
   const actions=el('div','','row')
   if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair),'primary'))
   else panel.append(el('p','Настраивается вручную.'))
-  if(a!=='cms')actions.append(button('Диагностика',()=>probeDialog(pair)))
+  if(a!=='cms'&&!manualNotify(pair))actions.append(button('Диагностика',()=>probeDialog(pair)))
   actions.append(button('Как проверить',()=>linkDetail(pair)),button(watch?'Снять с контроля':'Наблюдать',async e=>{
     e.currentTarget.disabled=true
     try{

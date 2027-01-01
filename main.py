@@ -21,14 +21,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
 PRODUCTS = json.loads((ROOT/"static/products.json").read_text())
 PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130, monitor=8150,flow=8160,notify=8170)
 PAIRS = ["forms:analytics","forms:crm","portal:desk","portal:docs","portal:crm",
-         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk","flow:desk","flow:forms","flow:crm","flow:notify"]
+         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk","flow:desk","flow:forms","flow:crm","flow:notify","monitor:notify","desk:notify","crm:notify"]
 PASSWORD = os.getenv("ADMIN_PASSWORD","")
 states = {}
 sessions = {}

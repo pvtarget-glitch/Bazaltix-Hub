@@ -44,14 +44,14 @@
 @media(max-width:880px){
 .map-layout{grid-template-columns:minmax(0,1fr)}
 .map-layout .map-panel{height:auto;max-height:430px}
-.map-surface{row-gap:50px}
+.map-surface{row-gap:66px}
 }
 @media(max-width:600px){
 .map-layout .map-node{width:76%;min-width:0;height:84px;gap:2px;flex-direction:column;text-align:center;padding:2px}
 .map-node strong{font-size:clamp(11px,3.3vw,14px)}
 .map-node .map-status{font-size:clamp(9px,2.7vw,12px);margin-top:2px}
 .map-status:before{width:4px;height:4px;margin-right:2px}
-.map-surface{padding:16px 0 43px;row-gap:44px}
+.map-surface{padding:16px 0 43px;row-gap:66px}
 .map-tools button{padding:8px;font-size:12px}
 .map-legend small{font-size:11px}
 .map-legend{padding:10px 4px}
