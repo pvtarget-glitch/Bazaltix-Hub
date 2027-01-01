@@ -101,3 +101,19 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.apply("desk",self.change(DESK_PORT=port),4),"verified")
         self.assertEqual((self.hub/".env").read_text(),"DESK_URL=https://desk.example\n")
         self.restart.assert_called_once()
+
+    def test_monitor_pair(self):
+        monitor=self.hub.parent/"Bazaltix-Monitor"
+        monitor.mkdir()
+        (monitor/".git").mkdir()
+        (monitor/".env").write_text("ADMIN_PASSWORD=secret\n")
+        (self.desk/"compose.yaml").write_text("MONITOR_KEY")
+        with patch.object(settings,"desk_probe",return_value=False):
+            self.assertEqual(settings.connect_incidents(7),"restored")
+        self.assertNotIn("DESK_KEY",(monitor/".env").read_text())
+        with patch.object(settings,"desk_probe",return_value=True):
+            self.assertEqual(settings.connect_incidents(8),"verified")
+        key=settings.pair.get(self.path.read_text(),"MONITOR_KEY")
+        self.assertEqual(len(key),64)
+        self.assertEqual(key,settings.pair.get((monitor/".env").read_text(),"DESK_KEY"))
+        self.assertEqual(settings.connect_incidents(9),"changed")

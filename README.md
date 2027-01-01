@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.12.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.12.1 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -156,7 +156,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.12.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.12.1** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -309,7 +309,15 @@ python main.py
 
 При прямом запуске переменные берутся из окружения процесса. Compose читает .env автоматически. [Health](http://127.0.0.1:8140/api/health) · [Foundation](http://127.0.0.1:8140/.well-known/bazaltix.json)
 
+## Monitor → Desk
+
+После обновления Monitor до 0.2.0, Desk до 0.6.0 и Hub с агентом до 0.12.1 выберите на карте **+ Соединить → Monitor → Desk → Подключение**. Агент запишет отдельный ключ в оба файла .env, перезапустит приложения и проверит доступ. Уже заданные ключи сохраняются, автоматическая замена заблокирована.
+
+Задайте логин исполнителя в **Настройки → Desk**. В Monitor нажмите **Проверить Desk** и включите создание обращений отдельно у нужных сервисов. После настройки интеграция работает при выключенном Hub.
+
 ## English
+
+Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
 Version 0.8.0 adds owner-only API checks from standard local Compose containers. The agent runs a fixed Python probe as UID 10001. CRM and Analytics keys stay in the source container during checks. Confirmed synthetic events use dedicated endpoints and a matching receipt. They do not exercise queues or create business records.
 
@@ -325,7 +333,7 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.12.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.12.1 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

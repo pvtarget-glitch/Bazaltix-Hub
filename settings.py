@@ -14,7 +14,7 @@ PORTS=dict(crm=8080,forms=8090,docs=8100,desk=8110,portal=8120,analytics=8130,mo
 EXTRA={
     "crm":{"ALLOW_REGISTRATION":"first","TZ":"Europe/Moscow"},
     "docs":{"CRM_DOCS_TEMPLATES":"1,2,3,4","TZ":"Europe/Moscow"},
-    "desk":{"RESPONSE_HOURS":"4","WIDGET_ORIGIN":""},
+    "desk":{"MONITOR_AGENT":"admin","RESPONSE_HOURS":"4","WIDGET_ORIGIN":""},
 }
 SIGNING=secrets.token_bytes(32)
 
@@ -29,7 +29,10 @@ def validate(pid,fields):
     for key,v in fields.items():
         if key not in defaults(pid) or not isinstance(v,str) or len(v)>200:
             raise ValueError()
-        if key=="TZ":
+        if key=="MONITOR_AGENT":
+            if not re.fullmatch("[a-z0-9_.-]{1,40}",v):
+                raise ValueError()
+        elif key=="TZ":
             if not re.fullmatch(r"[a-zA-Z0-9_+-]+(?:/[a-zA-Z0-9_+-]+)*",v):
                 raise ValueError()
             try:
@@ -95,6 +98,8 @@ def apply(pid,request,job_id):
         return "changed"
     port=pid.upper()+"_PORT"
     move=changes.get(port,original[port])!=original[port]
+    if move and pid=="desk" and pair.get(raw,"MONITOR_KEY"):
+        return "linked"
     if move:
         try:
             with socket.socket() as sock:
@@ -150,4 +155,47 @@ def apply(pid,request,job_id):
 
     if not verify(False):
         return "changed"
+    return pairing.commit_settings(job_id,"settings",before,after,services,verify)
+
+
+def desk_probe():
+    folder=project("monitor")
+    script="import notifications; notifications.desk(); print('authorized')"
+    try:
+        answer=pairing.command(folder,"docker","compose","-f","compose.yaml","exec","-T","monitor",
+                               "python","-B","-c",script,timeout=14)
+        return answer=="authorized"
+    except pairing.ERRORS:
+        return False
+
+
+def connect_incidents(job_id):
+    desk,monitor=project("desk"),project("monitor")
+    services=[service(desk,"desk"),service(monitor,"monitor")]
+    before={folder/".env":pair.read(folder/".env") for folder in (desk,monitor)}
+    d,m=before.values()
+    if not d or not m or "MONITOR_KEY" not in pair.read(desk/"compose.yaml"):
+        return "preflight"
+    port=pair.get(d,"DESK_PORT") or "8110"
+    validate("desk",{"DESK_PORT":port})
+    url="http://127.0.0.1:"+port
+    if pairing.command(desk,"docker","compose","-f","compose.yaml","port","desk","8110")!="127.0.0.1:"+port:
+        return "changed"
+    if pair.get(d,"MONITOR_KEY") or pair.get(m,"DESK_KEY") or pair.get(m,"DESK_URL") not in ("",url):
+        return "changed"
+    for folder,name,_ in services:
+        _,live=pairing.runtime(folder,name)
+        if live.get("MONITOR_KEY" if name=="desk" else "DESK_KEY"):
+            return "changed"
+    key=secrets.token_hex(32)
+    after={desk/".env":pair.update(d,"MONITOR_KEY",key),
+           monitor/".env":pair.update(pair.update(m,"DESK_URL",url),"DESK_KEY",key)}
+    def verify(applied):
+        for folder,name,files in services:
+            active,env=pairing.runtime(folder,name)
+            if active!=files or env.get("MONITOR_KEY" if name=="desk" else "DESK_KEY","")!=(key if applied else ""):
+                return False
+            if applied and name=="monitor" and env.get("DESK_URL")!=url:
+                return False
+        return not applied or desk_probe()
     return pairing.commit_settings(job_id,"settings",before,after,services,verify)

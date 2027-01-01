@@ -1,5 +1,7 @@
 # Bazaltix Hub · Roadmap
 
+0.12.1 · Карта связывает Monitor и Desk. В настройках Desk можно выбрать исполнителя.
+
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
 0.12.0 · Карта экосистемы с выбором пар, подключением, диагностикой API и наблюдением.
@@ -28,6 +30,8 @@
 Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
 
 ## English
+
+Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
 0.12.0 · Interactive ecosystem map with route selection, setup, diagnostics and monitoring.
 

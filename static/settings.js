@@ -1,5 +1,6 @@
 'use strict'
 const configLabels={
+  MONITOR_AGENT:'Логин исполнителя инцидентов Monitor',
   ALLOW_REGISTRATION:'Регистрация организаций',TZ:'Часовой пояс',
   WIDGET_ORIGIN:'Адрес сайта для виджета',RESPONSE_HOURS:'Срок первого ответа, ч',
   CRM_DOCS_TEMPLATES:'Шаблоны, доступные CRM'
@@ -8,6 +9,7 @@ const registration={first:'Только первая организация',fal
 const configTitle=k=>configLabels[k]||'Локальный порт'
 const configValue=(k,v)=>k==='ALLOW_REGISTRATION'?registration[v]:v||'Не задано'
 const configMessages={
+  linked:'Сначала отключите интеграцию Monitor или сохраните прежний порт Desk.',
   verified:'Настройки применены и проверены.',
   occupied:'Порт занят или недоступен. Выберите другой порт.',
   changed:'Файл или состояние контейнера изменились. Откройте настройки заново.',
@@ -66,7 +68,7 @@ async function configureApp(id){
     }
     input.value=value
     label.append(input)
-    const hint={TZ:'Название зоны IANA, например Europe/Moscow или UTC.',WIDGET_ORIGIN:'Только адрес с протоколом, без пути и завершающего слеша. Очистите поле, чтобы запретить внешнее встраивание.',CRM_DOCS_TEMPLATES:'ID через запятую без пробелов. Проверьте содержимое шаблонов.'}
+    const hint={MONITOR_AGENT:'Desk 0.6.0 и новее. Если сотрудник недоступен, обращение получит admin.',TZ:'Название зоны IANA, например Europe/Moscow или UTC.',WIDGET_ORIGIN:'Только адрес с протоколом, без пути и завершающего слеша. Очистите поле, чтобы запретить внешнее встраивание.',CRM_DOCS_TEMPLATES:'ID через запятую без пробелов. Проверьте содержимое шаблонов.'}
     if(hint[key])label.append(el('small',hint[key]))
     form.append(label)
   }

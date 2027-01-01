@@ -118,7 +118,7 @@ function mapRoutePanel(panel,pair){
     row.append(icon(id),el('strong',name(id)),pill(find(id).status))
     panel.append(row)
   }
-  if(a!=='cms')panel.append(networkTag(data.networks?.[pair]))
+  if(a!=='cms'&&a!=='monitor')panel.append(networkTag(data.networks?.[pair]))
   if(last)panel.append(el('p',(diagnosis[last.code]||diagnosis.invalid)+' · '+stamp(last.at)))
   const actions=el('div','','row')
   if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair),'primary'))
@@ -154,7 +154,7 @@ function mapPanel(panel,pairs){
     if(online(item))actions.append(link('Открыть',item.url+(node==='cms'?'/admin':'')))
     panel.append(actions)
     if(node==='monitor'){
-      panel.append(el('p','Добавляйте проверки в Monitor через «Найти Bazaltix». Проверки доступности отображаются в самом Monitor.'));return
+      panel.append(el('p','Добавляйте проверки в Monitor через «Найти Bazaltix». Проверки доступности отображаются в самом Monitor.'))
     }
   }else panel.append(el('h2','Связи · '+pairs.length),el('p','Выберите линию или приложение. Стрелка указывает направление запроса.'))
   const list=el('div','','map-routes')
