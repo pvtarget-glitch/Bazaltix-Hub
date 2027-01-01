@@ -53,6 +53,7 @@ function linkDetail(pair){
   }
 }
 function connectPair(pair){
+  if(pair.endsWith(':notify')&&agent.connected&&agent.version===data.version)return notifyWizard(pair)
   if(manualNotify(pair))return modal(routeName(pair),el('p',recipes[pair][1]),link('Инструкция',repo(pair.split(':')[0])))
   const [a,b]=pair.split(':')
   if(agent.connected)return confirmJob('connect',a,b)

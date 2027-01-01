@@ -2,19 +2,35 @@
 
 # Bazaltix Hub
 
-**0.16.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.17.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
 ![Карта Hub с восемью доступными приложениями и отключёнными проверками CRM и CMS](assets/map.png)
 
-## Прямые связи Notify 0.2.0
+## Notify
 
-На карте 19 связей. Откройте Monitor → Notify, Desk → Notify или CRM → Notify и нажмите «Подключение». Для этих трёх связей Hub покажет инструкцию. Ключи источников и адрес вебхука задаются вручную. Наблюдение показывает доступность сервисов. Фактическую отправку проверяйте в истории Notify. Для Flow доступна автоматическая настройка через агент.
+На карте Hub выберите стрелку к [Notify 0.3.0](https://github.com/pvtarget-glitch/Bazaltix-Notify) и нажмите **Подключение**. Для мастера нужен владелец Hub, агент той же версии, локальные репозитории в соседних каталогах и запущенные проекты Docker Compose. В Notify заранее создайте подключение и получателей. Единый вход по желанию.
+
+<img src="assets/routes.png" width="338" alt="Выбор получателей в мастере Hub">
+
+1. Отметьте события. Для Flow укажите имя события из действия Notify, для CRM выберите зарегистрированный подписанный источник компании.
+2. Выберите от 1 до 12 получателей. Браузер получает названия, типы и идентификаторы. Ключи и адреса получателей ему не передаются.
+3. Проверьте список и нажмите **Применить маршрут**. Каждый выбранный получатель получит все выбранные события. Добавляются только отсутствующие правила. Для новых действует круглосуточное расписание. Прежние шаблоны, расписания и правила со звёздочкой сохраняются. Отключённые правила мастер не включает.
+4. После настройки можно отдельно проверить доставку конкретному получателю. После подтверждения Notify отправит реальное сообщение сразу, даже в тихие часы. Результат появится в мастере, при длительных повторах откройте историю Notify. Для проверки всей цепочки создайте событие в исходном приложении.
+
+| Продукт | При первом подключении |
+|---|---|
+| Monitor 0.3.0 | Агент создаёт ключ и прописывает локальный адрес Notify, затем перезапускает Monitor |
+| Desk 0.8.0 | Агент создаёт ключ, добавляет сеть bazaltix-notify_default и перезапускает Desk с compose.notify.yaml |
+| Flow 0.5.0 | Агент связывает два приложения общим ключом и перезапускает их. Действие в сценарии выбирает автор Flow |
+| CRM | Владелец регистрирует [подписанный HTTPS-вебхук](https://github.com/pvtarget-glitch/Bazaltix-CRM/blob/main/docs/INTEGRATIONS.md#notify). Мастер добавляет правила для выбранного источника |
+
+Агент проверяет подключение до добавления правил. Перед правкой .env создаётся копия в .agent/settings. При ошибке перезапуска агент пытается вернуть настройки. При конфликте имеющегося ключа или адреса сверьте конфигурацию приложения с Notify. Если подключение уже создано, а список получателей успел измениться, запустите мастер повторно. Статус операции доступен в журнале. Изменять и отключать правила можно в Notify. Если приложения на разных хостах, используйте ручные инструкции в README продуктов.
 
 ## Подключения Flow 0.5.0
 
-- **Flow → [Notify 0.2.0](https://github.com/pvtarget-glitch/Bazaltix-Notify)**. Обновите Flow и панель вместе с агентом. Установите Notify из мастера или в соседний каталог Bazaltix-Notify. На карте выберите Flow → Notify, подтвердите подключение. Агент создаст общий ключ, применит настройки и проверит доступ. Проверка не отправляет сообщение. В Notify добавьте получателя и правило для источника Flow, затем укажите то же событие в действии Flow. Для первого теста подойдёт flow.run. Вход через Hub настраивается отдельно и даёт полные права. Сохраните исходный .env с NOTIFY_MASTER отдельно от копии данных.
+- **Flow → [Notify 0.3.0](https://github.com/pvtarget-glitch/Bazaltix-Notify)**. Обновите Flow и панель вместе с агентом. Установите Notify из мастера или в соседний каталог Bazaltix-Notify. На карте выберите Flow → Notify, подтвердите подключение. Агент создаст общий ключ, применит настройки и проверит доступ. Проверка не отправляет сообщение. В Notify добавьте получателя и правило для источника Flow, затем укажите то же событие в действии Flow. Для первого теста подойдёт flow.run. Вход через Hub настраивается отдельно и даёт полные права. Сохраните исходный .env с NOTIFY_MASTER отдельно от копии данных.
 - **Flow → Forms 0.7.0**. Агент создаст ключ чтения. Отдельно включите передачу в редакторе каждой нужной анкеты и опубликуйте её.
 - **Flow → CRM 1.1.0-beta.7**. Создайте ключ flow в разделе API и Webhooks только с правом orders:create. Вставьте его при подключении. Агент проверит права через локальный API до сохранения. Выключите прямое создание заказов в Forms для этой анкеты.
 - **Flow → Desk 0.7.0**. Для создания обращений отметьте дополнительное разрешение. Агент создаст ключ записи и сохранит ключ чтения. Для отзыва записи очистите FLOW_WRITE_KEY в обоих файлах .env и перезапустите приложения.
@@ -171,7 +187,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.16.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.17.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -326,7 +342,7 @@ python main.py
 
 ## Flow → Desk
 
-Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.16.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
+Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.17.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
 
 1. На карте нажмите **+ Соединить**, выберите Flow и Desk, затем **Подключение**. Стрелка показывает направление запроса. Flow читает новые обращения из Desk.
 2. Подтвердите перезапуск двух приложений. Агент сохранит прежние настройки и создаст отдельный FLOW_KEY. Уже заданные ключи не заменяются. Если связь настроена вручную, сразу выберите **Диагностика**.
@@ -343,11 +359,13 @@ python main.py
 
 ## English
 
+Use the [Notify wizard](#notify) with the matching local agent to select events and recipients for Monitor, Desk, Flow and pre-registered CRM webhooks. Recipient tests require confirmation and bypass quiet hours.
+
 Install [Notify](https://github.com/pvtarget-glitch/Bazaltix-Notify) on port 8170 and link Flow → Notify via the agent. Create a matching rule in Notify. Optional single sign-on grants full administrator access.
 
 Pair Flow with Forms and CRM and optionally grant Desk ticket creation.
 
-Hub 0.16.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
+Hub 0.17.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
 
 Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
@@ -365,7 +383,7 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.16.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.17.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

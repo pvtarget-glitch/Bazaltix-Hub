@@ -196,3 +196,65 @@ class SettingsTests(unittest.TestCase):
                 response.read.return_value=b'{"service":"crm","scopes":["orders:create"]}'
                 self.assertEqual(settings.connect_flow(43,"crm",key),"verified")
                 self.assertEqual(settings.pair.get(flow.read_text(),"CRM_KEY"),key)
+
+    def test_notify_agent(self):
+        import routes
+        folder=self.hub.parent/"Bazaltix-Notify"
+        folder.mkdir()
+        (folder/".git").mkdir()
+        (folder/".env").write_text("NOTIFY_PORT=8170\n")
+        overlay=self.desk/"compose.notify.yaml"
+        overlay.touch()
+        files=[self.desk/"compose.yaml"]
+        def runtime(directory,name):
+            raw=(directory/".env").read_text()
+            if "NOTIFY_NETWORK=" in raw:
+                return files+[overlay],dict(NOTIFY_KEY=settings.pair.get(raw,"NOTIFY_KEY"),NOTIFY_URL="http://notify:8170")
+            return files,{}
+        def talk(op,**kw):
+            return {"code":{"create":"created","apply":"verified","remove":"removed"}[op]}
+        req=dict(product="desk",source=0,events=["ticket.created"],targets=[1],revision="a"*64)
+        original=self.path.read_text()
+        with patch.object(pairing,"runtime",side_effect=runtime),patch.object(routes,"talk",side_effect=talk) as cli,patch.object(routes,"probe",return_value=False) as probe:
+            self.assertEqual(routes.configure(1,req)["code"],"restored")
+            self.assertEqual(self.path.read_text(),original)
+            self.assertEqual(self.restart.call_args.args[-1],files)
+            self.assertEqual(cli.call_args.args[0],"remove")
+            probe.return_value=True
+            with patch("bridge.threading.Thread"):
+                bridge.dispatch(dict(op="notify",action="apply",plan=req))
+            bridge.execute(bridge.JOBS[0],req)
+            self.assertEqual(bridge.JOBS[0]["state"],"done")
+            self.assertEqual(self.restart.call_args.args[-1],files+[overlay])
+            key=settings.pair.get(self.path.read_text(),"NOTIFY_KEY")
+            self.assertEqual(len(key),64)
+            self.assertNotIn(key,str(bridge.STORE.recent()))
+            self.assertNotIn(key,str(cli.call_args_list))
+            self.restart.reset_mock()
+            self.assertEqual(routes.configure(2,req)["code"],"verified")
+            self.restart.assert_not_called()
+        for bad in [dict(events=["service.down"]),dict(targets=[]),dict(product="cms"),dict(targets=[False])]:
+            with self.assertRaises(ValueError):
+                routes.validate({**req,**bad})
+
+    def test_monitor_notify_connection(self):
+        import routes
+        for pid in ("Monitor","Notify"):
+            folder=self.hub.parent/("Bazaltix-"+pid)
+            folder.mkdir()
+            (folder/".git").mkdir()
+            (folder/".env").write_text("ADMIN_PASSWORD=test\n")
+        original=pairing.command
+        def command(folder,*args,**kw):
+            if "port" in args:
+                return "127.0.0.1:8170"
+            return original(folder,*args,**kw)
+        def talk(op,**kw):
+            return {"code":"created" if op=="create" else "verified"}
+        req=dict(product="monitor",source=0,events=["service.up"],targets=[2],revision="a"*64)
+        with patch.object(pairing,"command",side_effect=command),patch.object(routes,"talk",side_effect=talk),patch.object(routes,"probe",return_value=True):
+            self.assertEqual(routes.configure(1,req)["code"],"verified")
+            self.assertEqual(routes.configure(2,req)["code"],"verified")
+            self.assertEqual(self.restart.call_count,1)
+            change=dict(changes=dict(NOTIFY_PORT="9200"),revision=settings.read("notify")[0]["revision"])
+            self.assertEqual(settings.apply("notify",change,3),"linked")

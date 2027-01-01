@@ -21,6 +21,7 @@ import agent
 import pairing
 import wizard
 import settings
+import routes
 import diagnostics
 import automation
 import vault
@@ -155,6 +156,16 @@ def execute(job,secret):
     state="error"
     result={}
     try:
+        if job["action"]=="connect" and job["target"]=="notify" and isinstance(secret,dict):
+            try:
+                with agent.operation_lock():
+                    answer=routes.configure(job["id"],secret)
+                result=dict(settings=answer["code"],added=answer.get("added",0))
+                if answer["code"]=="verified":
+                    state="done"
+            except pairing.ERRORS:
+                result={"settings":"preflight"}
+            return
         if job["action"]=="connect" and (pid=="flow" or pid=="monitor" and job["target"]=="desk"):
             try:
                 with agent.operation_lock():
@@ -337,6 +348,26 @@ def check_route(pair,delivery):
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
+    if msg.get("op")=="notify":
+        action=msg.get("action")
+        try:
+            if action=="apply":
+                plan=msg["plan"]
+                if set(plan)!={"product","events","source","targets","revision"}:
+                    raise ValueError()
+                routes.validate(plan)
+                with LOCK:
+                    return launch(plan["product"],"connect","notify",secret=plan)
+            if action=="list":
+                return routes.talk("list")
+            if action=="test" and len(msg["targets"])==1 and type(msg["targets"][0])==int:
+                result=routes.talk("test",targets=msg["targets"],revision=msg["revision"])
+                return result if "job" in result else {"error":"Получатели изменились. Откройте мастер заново."}
+            if action=="status" and type(msg["job"])==int:
+                return routes.talk("status",job=msg["job"])
+        except pairing.ERRORS:
+            return {"error":"Проверьте локальный Notify 0.3.0, его контейнер и версию агента."}
+        raise ValueError()
     if msg.get("op")=="diagnose" and set(msg)=={"op","pair","delivery"}:
         return check_route(msg["pair"],msg["delivery"])
     if msg.get("op")=="settings" and set(msg)=={"op","product"}:
@@ -383,7 +414,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.16.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.17.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

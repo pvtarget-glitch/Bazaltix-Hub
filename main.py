@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.16.0"
+VERSION = "0.17.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -479,7 +479,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose","pairings") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose","pairings","notify") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -492,6 +492,49 @@ async def agent_request(op,**kwargs):
         raise HTTPException(409,res["error"])
     return dict(connected=True,**res)
 
+
+
+class NotifyPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    product:str=Field(pattern="^(desk|monitor|flow|crm)$")
+    revision:str=Field(pattern="^[a-f0-9]{64}$")
+    source:int=Field(default=0,ge=0,lt=2**63)
+    targets:list[int]=Field(min_length=1,max_length=12)
+    events:list[str]=Field(min_length=1,max_length=4)
+
+
+class NotifyTest(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    target:int=Field(gt=0,lt=2**63)
+    revision:str=Field(pattern="^[a-f0-9]{64}$")
+    confirm:bool
+
+
+@app.get("/api/notify")
+async def notify_catalog(key=Depends(admin)):
+    await require_pairing_agent()
+    return await agent_request("notify",action="list")
+
+
+@app.post("/api/notify")
+async def notify_apply(data:NotifyPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    await require_pairing_agent()
+    return await agent_request("notify",action="apply",plan=data.model_dump())
+
+
+@app.post("/api/notify/test")
+async def notify_test(data:NotifyTest,request:Request,key=Depends(admin)):
+    if not data.confirm or request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Подтвердите тест в Hub")
+    await require_pairing_agent()
+    return await agent_request("notify",action="test",targets=[data.target],revision=data.revision)
+
+
+@app.get("/api/notify/test/{jid}")
+async def notify_test_status(jid:int,key=Depends(admin)):
+    return await agent_request("notify",action="status",job=jid)
 
 class Pairing(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)

@@ -117,7 +117,7 @@ def transact(ids,enable,job_id):
     return commit_settings(job_id,"pairing",before,after,services,verify)
 
 
-def commit_settings(job_id,category,before,after,services,verify):
+def commit_settings(job_id,category,before,after,services,verify,rollback_services=None):
     backup=agent.ROOT/".agent"/category
     backup.mkdir(mode=0o700,parents=True,exist_ok=True)
     if backup.is_symlink() or backup.stat().st_uid!=os.getuid():
@@ -150,7 +150,7 @@ def commit_settings(job_id,category,before,after,services,verify):
                 pair.write(path,before[path])
             except ERRORS:
                 failed=True
-        for service in touched:
+        for service in (rollback_services or touched)[:len(touched)]:
             try:
                 restart(*service)
             except ERRORS:

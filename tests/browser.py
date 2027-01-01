@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -121,6 +121,47 @@ def initialize():
     a.locator(".edge[data-pair='crm:notify'] circle").click()
     a.locator('.map-panel').get_by_text('Подключение').click()
     a.locator('#body').get_by_text('WEBHOOK_TARGETS',exact=False).wait_for()
+    a.click('#close')
+    a.locator('.map-back').click()
+    # Isolate the confirmation UI from external delivery.
+    sent=[]
+    def mock_notify(route):
+        req=route.request
+        if req.url.endswith('/notify/test'):
+            sent.append(req.post_data_json)
+            return route.fulfill(json={"job":11})
+        if req.url.endswith('/test/11'):
+            return route.fulfill(json={"state":"sent","tries":1})
+        if req.method=='POST':
+            assert req.post_data_json["events"]==["crm.order.created.v1"]
+            assert req.post_data_json["targets"]==[2]
+            assert req.post_data_json["source"]==7
+            return route.fulfill(json={"job":{"state":"done","result":{"added":1}}})
+        route.fulfill(json=dict(revision="a"*64,crm=[dict(id=7,name="CRM")],targets=[
+            dict(id=1,name="Поддержка",channel="Telegram",kind="topic"),
+            dict(id=2,name="Продажи",channel="Telegram",kind="topic"),
+            dict(id=3,name="Дежурный",channel="SMTP",kind="email")]))
+    a.route("**/api/notify**",mock_notify)
+    a.locator(".edge[data-pair='crm:notify'] circle").click()
+    a.locator('.map-panel').get_by_text('Подключение').click()
+    a.locator('.routing select').select_option('7')
+    a.locator(".routing label").filter(has_text="Новый заказ").click()
+    a.get_by_text("К получателям").click()
+    a.locator(".routing label").filter(has_text="Продажи").click()
+    assert a.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth")
+    if os.getenv("CAPTURE_ROUTES"):
+        a.locator('dialog').screenshot(path=SOURCE/'assets/routes.png')
+    a.get_by_text("Проверить настройки",exact=True).click()
+    a.get_by_text("Применить маршрут").click()
+    test=a.get_by_text("Проверить доставку · Продажи")
+    a.once("dialog",lambda d:d.dismiss())
+    test.click()
+    assert not sent
+    a.once("dialog",lambda d:d.accept())
+    test.click()
+    a.locator('.routing').get_by_text('Отправлено',exact=True).wait_for()
+    assert sent==[dict(target=2,confirm=True,revision="a"*64)]
+    a.unroute("**/api/notify**",mock_notify)
     a.click('#close')
     a.locator('.map-back').click()
     a.locator(".edge[data-pair='forms:crm'] circle").click()

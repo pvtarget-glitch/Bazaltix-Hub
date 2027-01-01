@@ -101,6 +101,11 @@ def apply(pid,request,job_id):
     if move and pid=="desk" and any(pair.get(raw,k) for k in ("MONITOR_KEY","FLOW_KEY","FLOW_WRITE_KEY")):
         return "linked"
     if move and pid=="notify" and pair.get(raw,"NOTIFY_FLOW_KEY"): return "linked"
+    if move and pid=="notify" and (agent.ROOT.parent/"Bazaltix-Monitor"/".env").exists():
+        monitor=pair.read(project("monitor")/".env") or ""
+        if pair.get(monitor,"NOTIFY_KEY") and pair.get(monitor,"NOTIFY_URL").rstrip("/") in (
+                "http://127.0.0.1:"+original[port],"http://localhost:"+original[port]):
+            return "linked"
     if move and pid=="forms" and pair.get(raw,"FORMS_FLOW_KEY"):
         return "linked"
     if move and pid=="crm" and (agent.ROOT.parent/"Bazaltix-Flow").exists() and pair.get(pair.read(project("flow")/".env") or "","CRM_KEY"):

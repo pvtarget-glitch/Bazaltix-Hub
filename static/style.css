@@ -198,3 +198,11 @@ header img{width:28px;height:28px}
 .config-form select{display:block;width:100%;margin-top:7px;padding:10px;font:inherit;color:inherit;background:var(--bz-bg);border-radius:9px;border:1px solid var(--bz-line)}
 .config-form input{margin-bottom:4px}
 .config-preview p{overflow-wrap:anywhere}
+.routing{padding-top:18px}
+.routing small{display:block;color:var(--bz-muted);margin:3px 0}
+.routing>small:first-child{color:var(--bz-warning);letter-spacing:1px}
+.routing label{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--bz-line);background:var(--bz-bg);border-radius:11px;cursor:pointer;margin:8px 0;color:var(--bz-text)}
+.routing label:has(:checked){border-color:#f59e0b;background:color-mix(in srgb,#f59e0b 8%,var(--bz-bg))}
+.routing input[type=checkbox]{width:19px;height:19px;accent-color:#f59e0b;flex-shrink:0}
+.routing>input,.routing select{display:block;width:100%;padding:11px;background:var(--bz-bg);color:inherit;border:1px solid var(--bz-line);border-radius:9px;font:inherit}
+.routing button,.routing a{display:inline-block;margin:12px 8px 0 0;max-width:100%;overflow-wrap:anywhere}

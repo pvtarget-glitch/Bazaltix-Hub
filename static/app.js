@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.16.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.17.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -252,8 +252,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.16.0'){
-      body.append(el('p','Перезапустите агент версии 0.16.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.17.0'){
+      body.append(el('p','Перезапустите агент версии 0.17.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -340,7 +340,8 @@ function operationList(){
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
     const trial=job.result?.trial
-    if(job.action==='connect'&&['monitor','flow'].includes(job.product)&&job.state==='error')row.append(el('p',configMessages[job.result?.settings]||'Проверьте версии приложений и настройки.'))
+    if(job.action==='connect'&&job.target==='notify'&&job.state!=='running')row.append(el('p',routeResult(job)))
+    else if(job.action==='connect'&&['monitor','flow'].includes(job.product)&&job.state==='error')row.append(el('p',configMessages[job.result?.settings]||'Проверьте версии приложений и настройки.'))
     else if(job.action==='settings')settingsResult(row,job)
     else if(job.action==='wizard')wizardProgress(row,job)
     else if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
@@ -373,7 +374,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.16.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.17.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }
