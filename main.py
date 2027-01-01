@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -523,6 +523,27 @@ async def change_pairing(data:Pairing,request:Request,key=Depends(admin)):
         raise HTTPException(400,"Проверьте список приложений и их адреса")
     await require_pairing_agent()
     return await agent_request("pair",**data.model_dump())
+
+
+class InstallPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    install:list[str]=Field(max_length=7)
+    links:list[str]=Field(max_length=5)
+    sso:list[str]=Field(max_length=7)
+
+
+@app.post("/api/agent/wizard")
+async def install_plan(data:InstallPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    plan=data.model_dump()
+    if (not any(plan.values()) or any(len(set(v))!=len(v) for v in plan.values())
+        or any(p not in PORTS or p=="cms" for p in data.install+data.sso)
+        or any(not target(p) for p in data.sso)
+        or any(link not in {"portal:desk","portal:docs","docs:forms","docs:crm","forms:crm"} for link in data.links)):
+        raise HTTPException(400,"Проверьте приложения и связи")
+    await require_pairing_agent()
+    return await agent_request("wizard",plan=plan)
 
 
 class Operation(BaseModel):

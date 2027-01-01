@@ -144,6 +144,7 @@ function render(){
   $('info').textContent=''
   cards.replaceChildren();cards.className=page==='catalog'?'':'list'
   if(page==='catalog'){
+    welcome(cards)
     for(const s of [...items].sort((a,b)=>Number(online(b))-Number(online(a))))cards.append(card(s))
     for(const id of ['flow']){
       const box=el('article','','bz-card'),row=el('div','','row')
@@ -172,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.9.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.10.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -211,12 +212,13 @@ async function load(force=false){
     $('login').hidden=true;$('dash').hidden=$('logout').hidden=false;render()
   }finally{busy=false;$('refresh').disabled=false}
 }
+$('wizard').onclick=openWizard
 $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
-const verbs={pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
+const verbs={wizard:'Мастер установки',pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
 const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
-const jobTitle=j=>verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
+const jobTitle=j=>j.action==='wizard'?verbs.wizard:verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
 function agentBar(){
   const bar=$('agent'),last=agent.jobs[0]
   bar.replaceChildren(button(agent.connected?'Агент подключён':'Агент выключен',()=>{
@@ -250,8 +252,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.9.0'){
-      body.append(el('p','Перезапустите агент версии 0.9.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.10.0'){
+      body.append(el('p','Перезапустите агент версии 0.10.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -324,7 +326,8 @@ function operationList(){
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
     const trial=job.result?.trial
-    if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
+    if(job.action==='wizard')wizardProgress(row,job)
+    else if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
     else if(trial?.state==='done')row.append(trialSummary(job.product,trial))
     else if(trial?.state==='error')row.append(el('p','Пробный запуск не прошёл. Изменения не применены. Проверьте копию, сборку и миграции.','problem'))
     else if(job.state==='error')row.append(el('p',jobError(job)))
@@ -354,7 +357,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.9.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.10.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

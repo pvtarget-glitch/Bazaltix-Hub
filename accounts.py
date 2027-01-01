@@ -27,7 +27,7 @@ class Member(BaseModel):
     username: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,39}$")
     password: SecretStr = Field(default=SecretStr(""), max_length=256)
     enabled: bool = True
-    grants: dict[str, str] = Field(default_factory=dict, max_length=7)
+    grants: dict[str, str] = Field(default_factory=dict, max_length=8)
 
 
 def initialize(db):

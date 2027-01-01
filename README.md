@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.9.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.10.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -23,6 +23,27 @@ cd Bazaltix-Hub
 Откройте [127.0.0.1:8140](http://127.0.0.1:8140). При первом запуске скрипт покажет пароль администратора и сохранит его в .env. Не публикуйте этот файл. Сессия живёт до 12 часов и сбрасывается при перезапуске.
 
 Если каталог уже есть, перейдите в него и выполните `git pull --ff-only && ./setup.sh`. Установка Hub сама по себе не перезапускает другие продукты. Для остановки панели используйте `docker compose stop` в её каталоге. База с историей и настройками наблюдения находится в томе hub_data.
+
+## Мастер установки 0.10.0
+
+В каталоге Hub запустите `./setup.sh --service` для фонового агента или `./setup.sh --agent` для запуска в терминале. Проверьте версии панели и агента. Откройте точный адрес Hub, по умолчанию http://127.0.0.1:8140, и войдите как `admin`. Владелец создаётся при первоначальной установке Hub.
+
+1. Нажмите **Мастер установки**. Выберите готовый набор или свою сборку. Для уже существующих локальных проектов установка пропускается. Проверьте, что они запущены. Мастер работает с соседними каталогами Bazaltix на этом компьютере.
+2. Отметьте нужные сети Docker. Доступны Portal → Desk, Portal → Docs, Docs → Forms, Docs → CRM и Forms → CRM. Настройте права и ключи в самих продуктах. Для Forms → CRM после подключения сети задайте адрес и ключ в Forms. Связи с отдельными ключами партнёров доступны в разделе **Интеграции**.
+3. Выберите приложения для [единого входа](SSO.md). Проверьте существующие назначения. Новые права выдаются отдельно в разделе **Пользователи**.
+4. Сверьте план и нажмите **Установить**. Прогресс виден в разделе **Операции**. Агент продолжает работу при закрытии вкладки. При подключении единого входа Hub перезапустится, войдите повторно.
+
+| Комплектация | Состав |
+| --- | --- |
+| Сервисный центр | CRM, Docs, Desk, Portal |
+| Малый бизнес | CRM, Forms, Docs |
+| Техподдержка | Desk, Monitor, Portal |
+| Сайт компании | Forms, Analytics, Desk и отдельная установка CMS |
+| Все приложения | Семь Compose-проектов и отдельная установка CMS |
+
+CMS разворачивается отдельно на PHP-хостинге. Новые проекты загружаются из официальной main и собираются последовательно. Мастер ожидает готовности контейнера приложения, для CRM проверяется API. Пароли отдельных приложений находятся в их .env. В новой CRM создайте владельца при первом входе.
+
+При ошибке последующие шаги пропускаются. Установленные приложения сохраняются. Если сборка остановилась после клонирования, проверьте каталог проекта и завершите установку через его ./setup.sh или через docker compose up -d --build для CRM. Затем заново выберите оставшиеся шаги. После перезапуска самого агента прерванные операции автоматически не повторяются.
 
 ## Пользователи и единый вход
 
@@ -97,7 +118,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.9.0** в шапке и надпись **Агент подключён · v0.9.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.10.0** в шапке и надпись **Агент подключён · v0.10.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -256,11 +277,13 @@ Version 0.8.0 adds owner-only API checks from standard local Compose containers.
 
 Version 0.7.0 added a filterable integration map and records up to 20 changes per watched pair. Local Docker network overlap does not prove delivery. Use the per-pair checklist after upgrades. The connection wizard can join Forms to CRM (finish setup inside Forms), or verify scoped CRM keys and configure Desk and Portal. Use one key per product. The agent stores the key in the source application's .env and subsequent backups may contain it.
 
-Version 0.9.0 adds owner-only pairing under Пользователи → Единый вход. The matching host agent backs up settings, recreates selected services and Hub, and attempts rollback on failure. Sign in again to check the operation result.
+Version 0.10.0 adds an owner-only installation wizard. Run ./setup.sh --service, open Мастер установки and review the applications, Docker networks and optional SSO before submitting. The agent records each step under Операции. A failed step stops the queue and keeps completed installations. CMS requires a separate PHP deployment.
+
+Version 0.9.0 added owner-only pairing under Пользователи → Единый вход. The matching host agent backs up settings, recreates selected services and Hub, and attempts rollback on failure. Sign in again to check the operation result.
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.9.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.10.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

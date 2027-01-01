@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -297,7 +297,7 @@ p=pathlib.Path.cwd()
 print(json.dumps([{"com.docker.compose.project.working_dir":str(p),
  "com.docker.compose.project.config_files":str(p/"compose.yaml"),
  "com.docker.compose.project":p.name.lower(),
- "com.docker.compose.service":"hub" if p.name=="hub" else "monitor"},
+ "com.docker.compose.service":"hub" if p.name=="hub" else p.name.split("-")[-1].lower()},
  (p/".env").read_text().splitlines(),"healthy"]))
 PY
  ;;
@@ -315,6 +315,27 @@ esac
         assert ("SSO_MONITOR_KEY=" in (hub/".env").read_text())==(action=="Подключить")
         assert "BAZALTIX_HUB_KEY" not in a.content()
     assert (root/"commands").read_text().count("--no-build")==4
+    (fixture/"compose.yaml").write_text("BAZALTIX_HUB_KEY BAZALTIX_HUB_ORIGIN")
+    commit()
+    a.click("#wizard")
+    def wizard_button(label):
+        a.locator("#body").get_by_role("button",name=label,exact=True).click()
+    wizard_button("Малый бизнес")
+    assert a.locator("#body input[name=crm]").is_checked()
+    wizard_button("Своя сборка")
+    for item in ("docs","monitor"):
+        a.locator(f"#body input[name={item}]").check()
+    wizard_button("Далее")
+    wizard_button("Далее")
+    a.locator("#heading").get_by_text("Шаг 3",exact=False).wait_for()
+    a.locator("#body input[name=monitor]").check()
+    wizard_button("Далее")
+    assert a.locator("#detail").evaluate("d=>d.scrollWidth<=d.clientWidth")
+    wizard_button("Установить")
+    a.locator(".plan-progress").first.get_by_text("Выполнено 2 из 2",exact=True).wait_for()
+    assert "SSO_MONITOR_KEY=" in (hub/".env").read_text()
+    assert (root/"Bazaltix-Docs"/".env").exists()
+    assert "BAZALTIX_HUB_KEY" not in a.content()
     bridge.terminate()
     bridge.wait()
     a.click("#refresh")

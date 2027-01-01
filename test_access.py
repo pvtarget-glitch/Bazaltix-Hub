@@ -39,6 +39,10 @@ class Access(unittest.TestCase):
         for path in ["users","dashboard","agent","agent/backups/desk","agent/pairings"]:
             response = c.get("/api/"+path,headers=member)
             self.assertEqual(response.status_code,403)
+        plan=dict(install=["docs"],links=[],sso=[])
+        self.assertEqual(c.post("/api/agent/wizard",headers=member,json=plan).status_code,403)
+        self.assertEqual(c.post("/api/agent/wizard",headers={**owner,"Origin":"null"},json=plan).status_code,403)
+        self.assertEqual(c.post("/api/agent/wizard",headers=owner,json={**plan,"install":["cms"]}).status_code,400)
         change=dict(products=["desk"],enable=True)
         self.assertEqual(c.post("/api/agent/pairings",headers=member,json=change).status_code,403)
         self.assertEqual(c.post("/api/agent/pairings",headers={**owner,"Origin":"null"},json=change).status_code,403)

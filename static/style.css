@@ -176,3 +176,18 @@ header img{width:28px;height:28px}
 .pair-row{padding:10px 0;border-top:1px solid #8997aa40}
 .pair-row small{display:block}
 .pair-row div{flex:1;min-width:100px}
+.welcome{grid-column:1/-1}
+.wiz-steps,.wiz-kits{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:15px 0}
+.wiz-steps span{height:4px;background:var(--bz-line);border-radius:4px}
+.wiz-steps .filled{background:var(--bz-accent)}
+.wiz-kits{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wiz-option{border-top:1px solid var(--bz-line);padding:10px 0;cursor:pointer}
+.wiz-option img{width:28px}
+.wiz-option span{flex:1}
+.wiz-option input{width:17px;height:17px;margin:0;accent-color:var(--bz-accent)}
+.wiz-option strong{color:var(--bz-text)}
+.wiz-option small{display:block;font-size:13px}
+.wiz-actions{position:sticky;bottom:-22px;background:var(--bz-panel);border-top:1px solid var(--bz-line);padding:12px 0}
+.plan-progress{flex-basis:100%}
+.plan-progress progress{width:100%;accent-color:var(--bz-accent)}
+.plan-progress .row{margin:8px 0}
