@@ -60,7 +60,7 @@ function showLinks(){
   const select=el('select','','push')
   select.setAttribute('aria-label','Приложение')
   select.append(new Option('Все приложения',''))
-  for(const item of data.items)select.append(new Option(name(item.id),item.id))
+  for(const item of data.items.filter(s=>data.pairs.some(p=>p.split(':').includes(s.id))))select.append(new Option(name(item.id),item.id))
   select.value=linkProduct
   select.onchange=()=>{linkProduct=select.value;render()}
   filters.append(select);cards.append(filters)

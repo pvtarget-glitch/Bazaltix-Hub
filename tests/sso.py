@@ -1,4 +1,4 @@
-"""Run against temporary copies of Hub and five sibling Bazaltix projects."""
+"""Run against temporary copies of Hub and six sibling Bazaltix projects."""
 from contextlib import ExitStack
 from pathlib import Path
 import os, secrets, shutil, socket, subprocess, sys, tempfile, time
@@ -7,7 +7,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics')
+apps = dict(forms='bz.forms', docs='docs.session', desk='desk', portal='portal', analytics='analytics', monitor='monitor')
 password = secrets.token_hex(18)
 keys = {app:secrets.token_hex(32) for app in apps}
 
@@ -88,7 +88,7 @@ with ExitStack() as stack:
     page.fill('input[name=password]',password)
     page.click('#login button')
     page.wait_for_selector('#workspace .bz-card')
-    assert page.locator('#workspace .bz-card').count()==5
+    assert page.locator('#workspace .bz-card').count()==len(apps)
     member = {'Authorization':'Bearer '+page.evaluate('sessionStorage.hub'),'Origin':url}
     assert client.get(url+'/api/users',headers=member).status_code==403
     assert client.post(url+'/api/sso/crm',headers=member).status_code==403
@@ -120,4 +120,5 @@ with ExitStack() as stack:
     hub.terminate()
     hub.wait()
     assert client.post(urls['desk']+'/api/login',json=dict(login='admin',password=password)).is_success
+    assert client.post(urls["monitor"]+"/api/login",json=dict(password=password)).is_success
     print('Local login without Hub OK')

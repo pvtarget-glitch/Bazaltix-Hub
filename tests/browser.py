@@ -88,7 +88,7 @@ def initialize():
         stack.callback(proc.wait)
         stack.callback(proc.terminate)
         return proc
-    for p in ("CRM","PORTAL","DOCS","DESK","FORMS","ANALYTICS","CMS"):
+    for p in ("CRM","PORTAL","DOCS","DESK","FORMS","ANALYTICS","MONITOR","CMS"):
         env[p+"_URL"]=""
     bridge=start("bridge.py")
     api=start("main.py")

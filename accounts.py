@@ -12,7 +12,7 @@ import jwt
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-SINGLE = {"forms", "analytics", "docs"}
+SINGLE = {"forms", "analytics", "docs", "monitor"}
 ACCOUNTS = dict(desk=r"[a-z0-9_.-]{1,40}", portal=r"[a-z0-9._@+-]{2,100}",
                 crm=r"[^\s@]+@[^\s@]+", cms=r"[a-z0-9_.-]{1,32}")
 

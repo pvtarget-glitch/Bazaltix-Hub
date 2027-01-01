@@ -2,7 +2,7 @@
 
 # Bazaltix Hub
 
-**0.8.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.8.1 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
@@ -42,9 +42,10 @@ cd Bazaltix-Hub
 | Desk | DESK_URL | 8110 | Health и манифест |
 | Portal | PORTAL_URL | 8120 | Health и манифест |
 | Analytics | ANALYTICS_URL | 8130 | Health и манифест |
+| Monitor | MONITOR_URL | 8150 | Health и манифест |
 | CMS | CMS_URL | отключено | Заголовок страницы /admin |
 
-Hub проверяет только перечисленные адреса при старте, каждую минуту и по кнопке. «Нет ответа» может означать остановку или другой порт. «Частично» означает ограниченную диагностику CRM или CMS. Для пяти приложений с Foundation Hub сравнивает ID, имя, версию сервиса и формат манифеста 1.0. В журнале отображаются последние 50 изменений из 500 сохранённых. Адрес Hub меняется через HUB_PORT.
+Hub проверяет только перечисленные адреса при старте, каждую минуту и по кнопке. «Нет ответа» может означать остановку или другой порт. «Частично» означает ограниченную диагностику CRM или CMS. Для шести приложений с Foundation Hub сравнивает ID, имя, версию сервиса и формат манифеста 1.0. В журнале отображаются последние 50 изменений из 500 сохранённых. Адрес Hub меняется через HUB_PORT.
 
 Во вкладке «Интеграции» выберите пары для наблюдения. Доступность сервисов и совпадение имён событий не подтверждают передачу данных. Проверьте её тестовым документом или заказом.
 
@@ -94,7 +95,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.8.0** в шапке и надпись **Агент подключён · v0.8.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.8.1** в шапке и надпись **Агент подключён · v0.8.1 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -156,7 +157,7 @@ python3 service.py status
 
 Откройте **Копии**, выберите продукт, нажмите **Пробный запуск**, подтвердите сборку и нажмите **Запустить проверку**. Такой запуск использует текущий локальный коммит чистой ветки main. Установка должна быть клонирована из официального HTTPS-репозитория. Агент сверяет состав и целостность копии до старта, а после проверки убеждается, что она не изменилась. В **Операциях** появятся версия, коммит и число изменений.
 
-- В Forms, Docs, Desk, Portal и Analytics только файл SQLite передаётся через stdin во временный контейнер. Там запускается Uvicorn, выполняется инициализация схемы и проверяются /api/health, манифест, целостность SQLite, внешние ключи, сохранность таблиц и число записей в основной таблице. Счётчик показывает новые и изменённые определения таблиц. Вложения и конвертер документов в запуск не входят.
+- В Forms, Docs, Desk, Portal, Analytics и Monitor только файл SQLite передаётся через stdin во временный контейнер. Там запускается Uvicorn, выполняется инициализация схемы и проверяются /api/health, манифест, целостность SQLite, внешние ключи, сохранность таблиц и число записей в основной таблице. Счётчик показывает новые и изменённые определения таблиц. Вложения и конвертер документов в запуск не входят.
 - В CRM агент восстанавливает дамп в отдельном PostgreSQL 16, запускает миграции из образа API и сверяет историю TypeORM и число организаций, пользователей и заказов. Веб-сервер CRM, очереди, Telegram и Redis не запускаются. Ноль миграций означает, что схема уже актуальна.
 - Сборка использует git archive и может загружать зависимости. Временные контейнеры не публикуют порты, не получают .env, сокет Docker или рабочие тома. Для CRM процесс миграции разделяет с временной БД только изолированное сетевое пространство. Внутри базы могут быть секреты. Используйте доверенные копии и исходники.
 - На каждый пробный контейнер задан лимит 768 МиБ. Сборка образов требует дополнительной памяти. Проверьте место и в хранилище копий, и на разделе Docker. На сборку отводится до 20 минут. При штатном завершении и обработанных ошибках агент удаляет временные контейнеры с их анонимными томами и тег образа. Кэш сборки может остаться. После аварийного выключения проверьте остатки командой `docker ps -a --filter label=bazaltix.hub.rehearsal=true`.
@@ -185,7 +186,7 @@ python3 service.py status
 
 ## Локальные команды
 
-Команды выполняются в терминале из каталога Hub под владельцем доверенных локальных репозиториев. Настройка адресов в панели не меняет цель агента. Он работает с соседними папками Bazaltix-CRM, Bazaltix-Forms, Bazaltix-Docs, Bazaltix-Desk, Bazaltix-Portal и Bazaltix-Analytics с официальным HTTPS origin и штатными Compose-проектами. CMS обслуживается своими инструментами.
+Команды выполняются в терминале из каталога Hub под владельцем доверенных локальных репозиториев. Настройка адресов в панели не меняет цель агента. Он работает с соседними папками Bazaltix-CRM, Bazaltix-Forms, Bazaltix-Docs, Bazaltix-Desk, Bazaltix-Portal, Bazaltix-Analytics и Bazaltix-Monitor с официальным HTTPS origin и штатными Compose-проектами. CMS обслуживается своими инструментами.
 
 Примеры независимых команд для Desk
 
@@ -255,7 +256,7 @@ Version 0.7.0 added a filterable integration map and records up to 20 changes pe
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.8.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.8.1 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

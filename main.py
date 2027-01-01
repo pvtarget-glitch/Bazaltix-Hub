@@ -21,12 +21,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
 PRODUCTS = json.loads((ROOT/"static/products.json").read_text())
-PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130)
+PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130, monitor=8150)
 PAIRS = ["forms:analytics","forms:crm","portal:desk","portal:docs","portal:crm",
          "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics"]
 PASSWORD = os.getenv("ADMIN_PASSWORD","")
@@ -496,7 +496,7 @@ async def agent_request(op,**kwargs):
 class Operation(BaseModel):
     model_config=ConfigDict(extra="forbid")
     action: str = Field(pattern=r"^(install|backup|check|update|connect)$")
-    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor)$")
     target: str = Field(default="",max_length=16)
     secret: str = Field(default="",max_length=68)
     approval: str = Field(default="",max_length=129)
@@ -509,7 +509,7 @@ class Preference(BaseModel):
 
 class Product(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics)$")
+    product: str = Field(pattern=r"^(crm|docs|desk|forms|portal|analytics|monitor)$")
 
 
 class Schedule(Product,Preference):
