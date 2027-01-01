@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -90,6 +90,7 @@ def initialize():
         return proc
     for p in ("CRM","PORTAL","DOCS","DESK","FORMS","ANALYTICS","MONITOR","CMS"):
         env[p+"_URL"]=""
+    env["MONITOR_URL"]="http://127.0.0.1:8150"
     bridge=start("bridge.py")
     api=start("main.py")
     driver=stack.enter_context(sync_playwright())
@@ -277,6 +278,43 @@ def initialize():
     a.get_by_text("Удалено копий · 1",exact=True).wait_for()
     assert len(list((root/"bazaltix-backups").glob("forms-*/manifest.json")))==2
     assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==1
+    # Exercise the owner UI and real agent with temporary Compose metadata.
+    monitor=root/"Bazaltix-Monitor"
+    git(root,"clone","-q",str(fixture),str(monitor))
+    git(monitor,"remote","set-url","origin","https://github.com/pvtarget-glitch/Bazaltix-Monitor.git")
+    git(hub,"init","-q")
+    for folder in (hub,monitor):
+        (folder/"compose.yaml").write_text("BAZALTIX_HUB_KEY BAZALTIX_HUB_ORIGIN")
+        (folder/".env").write_text("HUB_PORT="+env["HUB_PORT"]+"\n")
+        git(folder,"add","compose.yaml")
+        git(folder,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","-qm","fixture")
+    executable(tools/"docker",r'''
+case "$1" in
+ ps) echo 123456789abc ;;
+ inspect) python3 - <<'PY'
+import os,json,pathlib
+p=pathlib.Path.cwd()
+print(json.dumps([{"com.docker.compose.project.working_dir":str(p),
+ "com.docker.compose.project.config_files":str(p/"compose.yaml"),
+ "com.docker.compose.project":p.name.lower(),
+ "com.docker.compose.service":"hub" if p.name=="hub" else "monitor"},
+ (p/".env").read_text().splitlines(),"healthy"]))
+PY
+ ;;
+ compose) echo "$@" >> "$HOME/commands" ;;
+ *) exit 99 ;;
+esac
+''')
+    for action in ("Подключить","Отключить"):
+        tab("Пользователи")
+        a.get_by_role("button",name="Единый вход",exact=True).click()
+        row=a.locator(".pair-row").filter(has_text="Monitor")
+        row.get_by_role("button",name=action,exact=True).click()
+        a.locator("#body").get_by_role("button",name=action,exact=True).click()
+        a.locator("#cards .listrow").first.get_by_text("Проверены настройки",exact=False).wait_for()
+        assert ("SSO_MONITOR_KEY=" in (hub/".env").read_text())==(action=="Подключить")
+        assert "BAZALTIX_HUB_KEY" not in a.content()
+    assert (root/"commands").read_text().count("--no-build")==4
     bridge.terminate()
     bridge.wait()
     a.click("#refresh")

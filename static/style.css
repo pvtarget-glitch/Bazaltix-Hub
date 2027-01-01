@@ -173,3 +173,6 @@ header img{width:28px;height:28px}
   .endpoint img{width:22px}
   .pair-card .push,.link-filter .push{margin-left:0}
 }
+.pair-row{padding:10px 0;border-top:1px solid #8997aa40}
+.pair-row small{display:block}
+.pair-row div{flex:1;min-width:100px}

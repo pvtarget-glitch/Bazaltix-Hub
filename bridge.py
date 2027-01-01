@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import agent
+import pairing
 import diagnostics
 import automation
 import vault
@@ -57,7 +58,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -152,6 +153,16 @@ def execute(job,secret):
     state="error"
     result={}
     try:
+        if job["action"] in ("pair","unpair"):
+            try:
+                with agent.operation_lock():
+                    code=pairing.transact(job["subject"].split(","),job["action"]=="pair",job["id"])
+            except pairing.ERRORS:
+                code="preflight"
+            result={"pairing":code}
+            if code=="verified":
+                state="done"
+            return
         if job["action"] in ("verify","restore","trial","clean"):
             with agent.operation_lock():
                 result=agent.archive(pid,job["action"],job["subject"])
@@ -285,6 +296,18 @@ def dispatch(msg):
         raise ValueError()
     if msg.get("op")=="diagnose" and set(msg)=={"op","pair","delivery"}:
         return check_route(msg["pair"],msg["delivery"])
+    if msg=={"op":"pairings"}:
+        try:
+            return dict(states=pairing.inventory())
+        except pairing.ERRORS:
+            return {"error":"Проверьте .env, Docker и состояние контейнера Hub"}
+    if msg.get("op")=="pair" and set(msg)=={"op","products","enable"}:
+        ids=msg["products"]
+        if (type(msg["enable"]) is not bool or not isinstance(ids,list) or not ids or
+                any(not isinstance(p,str) or p not in agent.NAMES for p in ids) or len(set(ids))!=len(ids)):
+            raise ValueError()
+        with LOCK:
+            return launch(ids[0],"pair" if msg["enable"] else "unpair",subject=",".join(ids))
     if msg=={"op":"networks"}:
         try:
             return dict(networks=network_checks())
@@ -296,7 +319,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.8.1",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.9.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

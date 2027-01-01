@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -479,7 +479,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose","pairings") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -491,6 +491,38 @@ async def agent_request(op,**kwargs):
     if "error" in res:
         raise HTTPException(409,res["error"])
     return dict(connected=True,**res)
+
+
+class Pairing(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    products:list[str]=Field(min_length=1,max_length=7)
+    enable:bool
+
+
+async def require_pairing_agent():
+    if (await agent_request("status")).get("version")!=VERSION:
+        raise HTTPException(409,"Запустите локальный агент той же версии, что и Hub")
+
+
+@app.get("/api/agent/pairings")
+async def pairing_states(key=Depends(admin)):
+    await require_pairing_agent()
+    result=await agent_request("pairings")
+    for pid,state in result["states"].items():
+        if state=="off" and not target(pid):
+            result["states"][pid]="address"
+    return result
+
+
+@app.post("/api/agent/pairings")
+async def change_pairing(data:Pairing,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if (len(set(data.products))!=len(data.products) or
+            any(p not in PORTS or p=="cms" or data.enable and not target(p) for p in data.products)):
+        raise HTTPException(400,"Проверьте список приложений и их адреса")
+    await require_pairing_agent()
+    return await agent_request("pair",**data.model_dump())
 
 
 class Operation(BaseModel):

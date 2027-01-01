@@ -54,7 +54,7 @@ def write(path, text):
                 os.unlink(out.name)
 
 
-def configure(action, ids, apply=False):
+def plan(action, ids):
     root = agent.ROOT
     env = root/".env"
     hub = read(env)
@@ -102,6 +102,15 @@ def configure(action, ids, apply=False):
     if not projects:
         raise ValueError("Не найдены приложения")
     after[env] = hub
+    return before,after,projects
+
+
+def configure(action, ids, apply=False):
+    prepared=plan(action,ids)
+    if not prepared:
+        return
+    before,after,projects=prepared
+    root=agent.ROOT
     done = []
     try:
         for path,text in after.items():

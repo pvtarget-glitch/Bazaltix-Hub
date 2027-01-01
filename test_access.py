@@ -36,9 +36,14 @@ class Access(unittest.TestCase):
         user = dict(username="tester",password=secrets.token_hex(16),grants={"desk":"staff"})
         uid = c.post("/api/users",headers=owner,json=user).raise_for_status().json()["id"]
         member = auth("tester",user["password"])
-        for path in ["users","dashboard","agent","agent/backups/desk"]:
+        for path in ["users","dashboard","agent","agent/backups/desk","agent/pairings"]:
             response = c.get("/api/"+path,headers=member)
             self.assertEqual(response.status_code,403)
+        change=dict(products=["desk"],enable=True)
+        self.assertEqual(c.post("/api/agent/pairings",headers=member,json=change).status_code,403)
+        self.assertEqual(c.post("/api/agent/pairings",headers={**owner,"Origin":"null"},json=change).status_code,403)
+        for ids in [["cms"],["desk","desk"],["../desk"]]:
+            self.assertEqual(c.post("/api/agent/pairings",headers=owner,json=dict(products=ids,enable=True)).status_code,400)
         self.assertEqual(c.post("/api/users",headers=member,json=user).status_code,403)
         self.assertEqual(c.post("/api/sso/forms",headers=member).status_code,403)
         self.assertEqual(c.post("/api/sso/desk",headers={**member,"Origin":"null"}).status_code,403)

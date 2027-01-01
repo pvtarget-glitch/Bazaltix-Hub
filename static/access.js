@@ -41,7 +41,7 @@ async function showUsers(){
   const current=await api('users')
   if(request!==directoryRequest||page!=='users')return
   const head=el('div','','row')
-  head.append(button('Подключение приложений',instructions),button('Добавить пользователя',()=>editUser(),'primary push'))
+  head.append(button('Единый вход',instructions),button('Добавить пользователя',()=>editUser(),'primary push'))
   cards.replaceChildren(head)
   for(const user of current.users){
     const owner=user.id==='admin',row=el('section','','bz-card row listrow')
@@ -65,13 +65,78 @@ async function showUsers(){
     }
   }
 }
-function instructions(){
-  const ready=profile.apps.filter(a=>a.ready).map(a=>name(a.id))
-  modal('Подключение приложений',el('p',ready.length?'Настроены в Hub · '+ready.join(', '):'Единый вход пока не настроен.'),
-    el('p','Обновите приложения. В терминале из каталога Hub выполните команду для нужных проектов. Пример для Desk и Docs'),
-    command('python3 pair.py enable desk docs --apply'),
-    el('p','Команда создаст отдельный ключ для каждого приложения и пересоберёт выбранные контейнеры и Hub. Войдите повторно, затем назначьте доступ. Для CMS нужна настройка на сервере.'),
-    link('Инструкция по подключению','https://github.com/pvtarget-glitch/Bazaltix-Hub/blob/main/SSO.md'))
+const pairingNotes={
+  verified:'Проверены настройки и состояние контейнеров. Проверьте назначения в разделе «Пользователи».',
+  restored:'Не удалось применить изменения. Прежние настройки восстановлены и проверены.',
+  manual:'Откат не подтверждён. Проверьте контейнеры и защищённую копию в .agent/pairing по номеру операции.',
+  changed:'Состояние изменилось. Обновите список приложений.',
+  preflight:'Проверьте доступ к Docker, файлы Compose, настройки и права на каталоги.'
+}
+function pairingResult(job){
+  if(job.state==='running')return 'Идёт настройка. При перезапуске Hub потребуется повторный вход.'
+  return pairingNotes[job.result?.pairing]||'Операция прервана. Проверьте настройки и резервную копию.'
+}
+async function instructions(){
+  const panel=el('div'),loading=el('p','Проверяем приложения…')
+  const help=link('Инструкция и настройка CMS','https://github.com/pvtarget-glitch/Bazaltix-Hub/blob/main/SSO.md')
+  modal('Единый вход',panel,help)
+  panel.append(loading)
+  try{
+    const {states}=await api('agent/pairings')
+    if(!panel.isConnected)return
+    const captions={missing:'Не установлено',conflict:'Проверьте ключи и адрес Hub',blocked:'Проверьте папку и origin',
+      offline:'Проверьте контейнер',upgrade:'Обновите приложение',on:'Подключено',off:'Не подключено',address:'Укажите адрес в Hub'}
+    const available=Object.keys(states).filter(id=>states[id]==='off')
+    panel.replaceChildren(el('p','Подключение разрешает Hub выдавать билеты. Права пользователей назначаются отдельно.'))
+    const last=agent.jobs.find(j=>['pair','unpair'].includes(j.action))
+    if(last)panel.append(el('p','#'+last.id+' · '+jobTitle(last)+' · '+pairingResult(last),last.state==='error'?'problem':''))
+    const busy=agent.jobs[0]?.state==='running'||location.origin!==profile.origin
+    if(location.origin!==profile.origin)panel.append(el('p','Откройте Hub по адресу '+profile.origin,'problem'))
+    else if(busy)panel.append(el('p','Дождитесь окончания операции и обновите список.'))
+    for(const [id,state] of Object.entries(states)){
+      const row=el('div','','row listrow pair-row'),label=el('div')
+      label.append(el('strong',name(id)),el('small',captions[state]))
+      row.append(icon(id),label)
+      if(['on','off'].includes(state)){
+        const on=state==='on'
+        const action=button(on?'Отключить':'Подключить',()=>confirmPair([id],!on),on?'push danger':'push')
+        action.disabled=busy
+        row.append(action)
+      }
+      panel.append(row)
+    }
+    const actions=el('p','','row')
+    if(available.length){
+      const all=button('Подключить все доступные · '+available.length,()=>confirmPair(available,true),'primary')
+      all.disabled=busy;actions.append(all)
+    }
+    actions.append(button('Обновить список',async()=>{await load();instructions()}))
+    panel.append(actions)
+  }catch(e){loading.textContent=e.message;loading.className='problem'}
+}
+async function confirmPair(products,enable){
+  const title=enable?'Подключить':'Отключить',error=el('p','','problem')
+  const submit=button(title,async()=>{
+    submit.disabled=true
+    try{
+      const {job}=await api('agent/pairings','POST',{products,enable})
+      agent.jobs.unshift(job)
+      sessionStorage.setItem('pairingJob',String(job.id))
+      $('detail').close();page='operations';render()
+    }catch(e){error.textContent=e.message;submit.disabled=false}
+  },enable?'primary':'danger')
+  submit.disabled=true
+  const assignments=el('p','Проверяем назначения…')
+  modal(title+' единый вход?',el('h3',products.map(name).join(', ')),
+    el('p','Агент сохранит копию настроек и перезапустит выбранные сервисы и Hub. Войдите в Hub повторно после перезапуска.'),
+    assignments,el('p',enable?'Существующие назначения станут активны. Проверьте их перед подключением.':'Назначения сохранятся. Выданные сеансы могут действовать до 15 минут. Локальный вход останется доступен.'),
+    el('div','','row'),error)
+  error.previousElementSibling.append(button('Назад',instructions),submit)
+  try{
+    const {users}=await api('users')
+    assignments.textContent=products.map(id=>name(id)+' · '+(users.filter(u=>u.grants[id]).map(u=>u.username).join(', ')||'нет назначений')).join(' / ')
+    submit.disabled=false
+  }catch(e){error.textContent=e.message}
 }
 function editUser(user){
   const owner=user?.id==='admin',form=el('form'),grants={}
@@ -90,7 +155,7 @@ function editUser(user){
     enabled=el('input');enabled.type='checkbox';enabled.checked=user?.enabled??true
     const label=el('label','','consent');label.append(enabled,el('span','Разрешить вход в Hub'));form.append(label)
   }
-  form.append(el('h3','Доступ к приложениям'),el('p','Выбирайте только доверенные учётные записи. В Forms, Docs и Analytics единственная роль даёт полный доступ.'))
+  form.append(el('h3','Доступ к приложениям'),el('p','Выбирайте только доверенные учётные записи. В Forms, Docs, Analytics и Monitor единственная роль даёт полный доступ.'))
   for(const {id,ready} of profile.apps){
     const current=user?.grants[id]||'',box=el('div','','grant'),label=el('label','','row')
     const check=el('input'),input=el('input')

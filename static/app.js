@@ -26,7 +26,11 @@ function notice(text){
   $('notice').textContent=text;$('notice').hidden=false
   clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,3600)
 }
-window.onunhandledrejection=e=>notice(e.reason?.message||'Ошибка запроса')
+window.onunhandledrejection=e=>{
+  if(sessionStorage.getItem('pairingJob')&&e.reason instanceof TypeError){
+    e.preventDefault();notice('Ожидаем перезапуска Hub…')
+  }else notice(e.reason?.message||'Ошибка запроса')
+}
 function theme(light){
   document.documentElement.dataset.theme=light?'light':'dark'
   $('theme').replaceChildren(light?'☾':'☀',el('span',light?' Тёмная':' Светлая'))
@@ -168,7 +172,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.8.1 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.9.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -198,15 +202,21 @@ async function load(force=false){
     if(force)await api('refresh','POST')
     data=await api('dashboard')
     agent=data.agent
+    const pending=sessionStorage.getItem('pairingJob')
+    if(pending){
+      const job=agent.jobs.find(j=>String(j.id)===pending)
+      if(job&&$('dash').hidden)page='operations'
+      if(agent.connected&&job?.state!=='running')sessionStorage.removeItem('pairingJob')
+    }
     $('login').hidden=true;$('dash').hidden=$('logout').hidden=false;render()
   }finally{busy=false;$('refresh').disabled=false}
 }
 $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
-const verbs={install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
+const verbs={pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
 const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
-const jobTitle=j=>verbs[j.action]+' · '+name(j.product)+(j.target?' → '+name(j.target):'')
+const jobTitle=j=>verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
 function agentBar(){
   const bar=$('agent'),last=agent.jobs[0]
   bar.replaceChildren(button(agent.connected?'Агент подключён':'Агент выключен',()=>{
@@ -240,8 +250,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.8.1'){
-      body.append(el('p','Перезапустите агент версии 0.8.1 для проверки миграций.','problem'))
+    if(agent.version!=='0.9.0'){
+      body.append(el('p','Перезапустите агент версии 0.9.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -314,8 +324,9 @@ function operationList(){
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
     const trial=job.result?.trial
-    if(trial?.state==='done')row.append(trialSummary(job.product,trial))
-    if(trial?.state==='error')row.append(el('p','Пробный запуск не прошёл. Изменения не применены. Проверьте копию, сборку и миграции.','problem'))
+    if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
+    else if(trial?.state==='done')row.append(trialSummary(job.product,trial))
+    else if(trial?.state==='error')row.append(el('p','Пробный запуск не прошёл. Изменения не применены. Проверьте копию, сборку и миграции.','problem'))
     else if(job.state==='error')row.append(el('p',jobError(job)))
     if(['check','update'].includes(job.action)&&job===agent.jobs[0]&&job.state!=='running'){
       const report=data.reports[job.product]
@@ -343,7 +354,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.8.1 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.9.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

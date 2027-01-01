@@ -2,6 +2,8 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
+0.9.0 · Управление единым входом из панели, пакетное подключение и откат настроек.
+
 0.8.0 · Доступна проверка API из локальных контейнеров, проверка ключей CRM и Analytics и подтверждаемая тестовая доставка без записи рабочих данных.
 
 - [x] **1.** Реализовать каталог и чтение манифестов без доступа к управлению контейнерами.
@@ -20,6 +22,8 @@
 Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
 
 ## English
+
+0.9.0 · Owner-managed single sign-on, batch pairing and configuration rollback.
 
 0.8.0 · In-container API checks, CRM and Analytics key validation and confirmed test delivery without business writes.
 
