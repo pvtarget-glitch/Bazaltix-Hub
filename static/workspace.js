@@ -70,13 +70,14 @@ const home=(()=>{
       b.prepend(icon(pid));actions.append(b)
     }
     if(ready('crm'))add('crm','Новый заказ',()=>launchApp('crm','#new-order'))
+    if(ready('flow'))add('flow','Автоматизации',openAutomation)
     if(ready('docs'))add('docs','Создать документ',()=>launchApp('docs'))
     if(profile.deskWidget){
       const a=link('Оставить обращение',profile.deskWidget)
       a.className='quick-action';a.prepend(icon('desk'));actions.append(a)
     }
     if(actions.childElementCount)node.append(actions)
-    else hint(node,'Здесь появятся действия для подключённых CRM, Docs и Desk.')
+    else hint(node,'Здесь появятся действия для подключённых CRM, Flow, Docs и Desk.')
   }
   function apps(node){
     if(location.origin!==profile.origin)hint(node,'Для входа откройте '+profile.origin)

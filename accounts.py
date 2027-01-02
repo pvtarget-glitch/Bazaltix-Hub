@@ -144,14 +144,16 @@ def key(pid):
     return value if re.fullmatch("[a-f0-9]{64}",value) else ""
 
 
-def ticket(path,user,pid,url):
+def ticket(path,user,pid,url,*,editor=False):
     secret=key(pid)
     if pid not in user["grants"] or not url or not secret:
         raise HTTPException(403,"Нет доступа или приложение не подключено")
     now=int(time.time())
-    payload=dict(iss=origin(),aud="bazaltix:"+pid,sub=user["id"],account=user["grants"][pid],
+    payload=dict(iss=origin(),aud="bazaltix:"+("editor:" if editor else "")+pid,sub=user["id"],account=user["grants"][pid],
                  iat=now,exp=now+30,jti=secrets.token_hex(24))
     with closing(sqlite3.connect(path)) as db,db:
         record(db,user["username"],"ticket",pid)
     route="/admin?hub=1" if pid=="cms" else "/api/auth/hub"
+    if editor:
+        route="/api/hub/editor"
     return dict(url=url+route,ticket=jwt.encode(payload,secret,algorithm="HS256"))

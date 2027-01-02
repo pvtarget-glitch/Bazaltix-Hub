@@ -315,3 +315,5 @@ dialog.bz-card:has(.personal){width:min(94%,780px)}
 .client-panel article small{display:block;font-size:12px;margin-bottom:3px}
 .client-panel article .push:not(.pill){width:8px;height:8px;border-top:2px solid var(--bz-muted);border-right:2px solid var(--bz-muted);transform:rotate(45deg);flex:none}
 .card-warning{color:var(--bz-warning)}
+dialog.bz-card.flow-dialog{width:min(96vw,1220px);max-height:96dvh;padding:16px}
+.flow-dialog iframe{display:block;width:100%;height:calc(94dvh - 95px);margin-top:12px;border:1px solid var(--bz-line);border-radius:12px;background:var(--bz-bg)}

@@ -227,6 +227,19 @@ with ExitStack() as stack:
     assert 'Соколов' in popup.value.inner_text('#records')
     popup.value.close()
     page.keyboard.press('Escape')
+    page.get_by_text('Автоматизации',exact=True).first.click()
+    frame=page.frame_locator('.flow-dialog iframe')
+    frame.locator('#add').click(timeout=9000)
+    frame.locator('#preview').click()
+    frame.locator('#result').get_by_text('Условие выполнено',exact=False).first.wait_for()
+    if os.getenv('FLOW_SCREENSHOT'):
+        page.locator('#detail').screenshot(path=os.environ['FLOW_SCREENSHOT'])
+    frame.locator('#editor button.primary').click()
+    frame.locator('#secret[open]').wait_for()
+    frame.locator('#close').click()
+    frame.get_by_text('Пауза',exact=True).click()
+    frame.get_by_text('Продолжить',exact=True).wait_for()
+    page.click('#close')
     for app,storage in apps.items():
         grant = client.post(url+'/api/sso/'+app,headers=member).raise_for_status().json()
         def send(origin, ticket):

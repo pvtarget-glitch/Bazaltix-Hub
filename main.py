@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.23.0"
+VERSION = "0.24.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -308,6 +308,8 @@ async def protect(req,call_next):
     res=await call_next(req)
     res.headers["Cache-Control"]="no-store"
     res.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    if req.url.path=="/" and accounts.key("flow") and target("flow"):
+        res.headers["Content-Security-Policy"]+="; frame-src "+target("flow")
     res.headers["Referrer-Policy"]="strict-origin" if req.url.path=="/" else "no-referrer"
     return res
 
@@ -385,6 +387,16 @@ def me(user=Depends(principal)):
                 username=user["username"],owner=user["id"]=="admin",version=VERSION,
                 apps=[dict(id=pid,account=user["grants"].get(pid,""),ready=pid in connected)
                       for pid in options],origin=accounts.origin())
+
+
+@app.post("/api/automation")
+async def automation(request:Request,user=Depends(principal)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    url=target("flow")
+    if url==accounts.origin():
+        raise HTTPException(409,"Укажите отдельный адрес Flow")
+    return accounts.ticket(DB,user,"flow",url,editor=True)
 
 
 @app.post("/api/sso/{pid}")
