@@ -23,6 +23,7 @@ import wizard
 import settings
 import bindings
 import self_update
+import fleet
 import routes
 import diagnostics
 import automation
@@ -64,7 +65,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(fleet="Управление приложениями",hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -196,13 +197,17 @@ def execute(job,secret):
             if code=="verified":
                 state="done"
             return
-        if job["action"]=="wizard":
+        if job["action"] in ("wizard","fleet"):
             def progress(rows):
                 with LOCK:
                     job["result"]={"steps":[row.copy() for row in rows]}
                     STORE.finish(job)
             try:
-                if wizard.run(json.loads(job["subject"]),job["id"],progress,STORE):
+                if job["action"]=="fleet":
+                    ok=fleet.run(secret,job["id"],progress)
+                else:
+                    ok=wizard.run(json.loads(job["subject"]),job["id"],progress,STORE)
+                if ok:
                     state="done"
             finally:
                 result=job["result"]
@@ -360,6 +365,18 @@ def check_route(pair,delivery):
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
+    if msg=={"op":"fleet"}:
+        return {"apps":{pid:fleet.describe(pid,rows) for pid,rows in fleet.inventory().items()}}
+    if msg.get("op")=="manage" and set(msg)=={"op","plan"}:
+        plan=msg["plan"]
+        try:
+            fleet.validate(plan)
+            if any(install_state(pid)!="local" for pid in plan["items"]):
+                raise ValueError()
+        except pairing.ERRORS:
+            return {"error":"Проверьте локальные папки и повторите проверку версий."}
+        with LOCK:
+            return launch(next(iter(plan["items"])),"fleet",secret=plan,subject=plan["mode"],target=plan["service"])
     if msg=={"op":"hubcheck"}:
         try:
             with agent.operation_lock():
@@ -454,7 +471,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.27.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.28.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

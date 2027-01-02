@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -232,6 +232,9 @@ async def refresh():
                 pass
         maintenance={j["product"] for j in agent["jobs"] if j["state"]=="running"
                      and j["action"] in ("backup","update","connect")}
+        for job in agent["jobs"]:
+            if job["action"]=="fleet" and job["state"]=="running" and job.get("subject")!="check":
+                maintenance.update(s["product"] for s in job.get("result",{}).get("steps",[]) if s["state"]=="running")
         now = int(time.time())
         with closing(sqlite3.connect(DB)) as db, db:
             messages=collect(db,agent,read_reports())
@@ -538,7 +541,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),40 if op=="hubcheck" else 27 if op in ("binding","metrics","logs","backups","diagnose","pairings","notify") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),40 if op=="hubcheck" else 27 if op in ("fleet","binding","metrics","logs","backups","diagnose","pairings","notify") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -709,6 +712,31 @@ async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(
         raise HTTPException(400,"Проверьте значения полей")
     await require_pairing_agent()
     return await agent_request("configure",product=pid,**data.model_dump())
+
+
+class FleetPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    mode:str=Field(pattern="^(start|stop|restart|check|update)$")
+    items:dict[str,str]=Field(min_length=1,max_length=9)
+    service:str=Field(default="",pattern="^[a-z]{0,16}$")
+
+
+@app.get("/api/agent/fleet")
+async def fleet_status(key=Depends(admin)):
+    await require_pairing_agent()
+    return await agent_request("fleet")
+
+
+@app.post("/api/agent/fleet")
+async def manage_apps(data:FleetPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if (any(pid not in PORTS or pid=="cms" or len(value)>81 for pid,value in data.items.items())
+            or data.mode not in ("check","update") and len(data.items)!=1
+            or data.service and data.mode!="restart"):
+        raise HTTPException(400,"Проверьте выбор приложений.")
+    await require_pairing_agent()
+    return await agent_request("manage",plan=data.model_dump())
 
 
 class HubUpgrade(BaseModel):

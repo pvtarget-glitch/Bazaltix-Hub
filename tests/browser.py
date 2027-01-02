@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -38,7 +38,13 @@ with ExitStack() as stack:
 case "$1" in
  exec) cat >/dev/null
        if [ -n "${11:-}" ]; then echo receipt; else echo authorized; fi ;;
- ps) if [ "$3" = "status=running" ] && [ "$4" = "--filter" ]; then echo '123456789abc'; exit 0; fi
+ inspect) case "$*" in
+   *working_dir*) printf '%064d|bazaltix-forms|%s/Bazaltix-Forms|forms|running|healthy\n' 1 "$HOME" ;;
+   *) echo 'running|healthy' ;;
+ esac ;;
+ restart) echo restart >> "$HOME/control" ;;
+ ps) if [ "$2" = "-aq" ]; then printf '%064d\n' 1; exit 0; fi
+     if [ "$3" = "status=running" ] && [ "$4" = "--filter" ]; then echo '123456789abc'; exit 0; fi
      echo '123456789abc|bazaltix-forms|forms|running|32kB (virtual 101MB)' ;;
  stats) echo '123456789abc|2.3%|45MiB / 3GiB' ;;
  logs) echo 'Data ready'; echo 'Authorization: private-value' ;;
@@ -268,6 +274,16 @@ def initialize():
     finish()
     assert secret in (forms/".env").read_text()
     assert secret not in a.content()
+    tab("Обслуживание")
+    forms_row=a.locator(".fleet-card").filter(has_text="Forms").first
+    forms_row.locator("input").check()
+    a.get_by_role("button",name="Проверить версии · 1",exact=True).click()
+    a.get_by_role("button",name="Отмена",exact=True).click()
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    forms_row.get_by_role("button",name="Перезапустить",exact=True).click()
+    a.locator("#body").get_by_text("Подтвердить",exact=True).click()
+    a.locator("#cards .listrow").first.locator(".pill.ok").wait_for()
+    assert (root/"control").read_text().strip()=="restart"
     tab("Ресурсы")
     a.get_by_text("45MiB",exact=True).wait_for()
     assert a.evaluate("document.documentElement.scrollWidth")<=375

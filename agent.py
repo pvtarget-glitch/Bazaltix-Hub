@@ -201,6 +201,7 @@ def backup(pid,folder):
 
 def check(pid,folder,url):
     if call(folder,"git","branch","--show-current")!="main" or call(folder,"git","status","--porcelain"):
+        report(pid,checked=int(time.time()),head="",tip="",approval="",compatible=False,reason="git")
         raise ValueError("Для обновления нужна чистая ветка main")
     call(folder,"git","fetch","--no-tags",url,"refs/heads/main")
     head=call(folder,"git","rev-parse","HEAD")

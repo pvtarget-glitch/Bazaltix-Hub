@@ -339,3 +339,13 @@ dialog.bz-card.flow-dialog{width:min(96vw,1220px);max-height:96dvh;padding:16px}
   .scenario-card .row strong{width:100%}
   .scenario-card .push{display:none}
 }
+
+.fleet-host{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.fleet-bar,.fleet-card{padding:18px;min-width:0}
+.fleet-card label{color:inherit;font-size:17px;cursor:pointer}
+.fleet-card img{width:32px}
+.fleet-card input{width:18px;height:18px;margin:0;accent-color:var(--bz-accent)}
+.fleet-card summary{cursor:pointer;color:var(--bz-muted);font-size:14px;padding-top:12px}
+.fleet-card details .row{padding-top:10px;margin-top:10px;border-top:1px solid var(--bz-line)}
+.fleet-host button:disabled{cursor:default}
+@media(max-width:600px){.fleet-card .row.push{width:100%;margin-left:0}.fleet-host button{padding:8px 10px}.fleet-card,.fleet-bar{padding:13px}}
