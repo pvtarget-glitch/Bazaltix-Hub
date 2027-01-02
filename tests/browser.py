@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("recovery.py","fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -408,6 +408,20 @@ def initialize():
     a.get_by_text("Удалено копий · 1",exact=True).wait_for()
     assert len(list((root/"bazaltix-backups").glob("forms-*/manifest.json")))==2
     assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==1
+    tab("Восстановление")
+    panel=a.locator(".storage.recovery")
+    panel.locator(".row").filter(has_text="Forms").get_by_text("Выбрать",exact=True).click()
+    a.locator("#body button").first.click()
+    assert a.evaluate("document.documentElement.scrollWidth")<=375
+    panel.get_by_text("Проверить набор",exact=True).click()
+    a.get_by_text("2. Перейти к восстановлению",exact=True).click()
+    apply=a.locator("#body button")
+    assert apply.is_disabled()
+    a.check("#body input[type=checkbox]")
+    apply.click()
+    a.get_by_text("Данные восстановлены отдельно.",exact=False).wait_for()
+    assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==2
+    assert secret in (forms/".env").read_text() and secret not in a.content()
     # Exercise the owner UI and real agent with temporary Compose metadata.
     monitor=root/"Bazaltix-Monitor"
     git(root,"clone","-q",str(fixture),str(monitor))

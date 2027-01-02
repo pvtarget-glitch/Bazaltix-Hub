@@ -2,15 +2,26 @@
 
 # Bazaltix Hub
 
-**0.28.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.29.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
 [Мастер установки](#мастер-установки) · [Обновление Hub](#обновление-hub)
 
+## Восстановление набора
+
+Владелец открывает **Управление → Восстановление**. Нужны панель и агент версии 0.29.0. Новые переменные окружения не требуются.
+
+1. Выберите по одной доверенной копии каждого нужного продукта или нажмите **В набор** во вкладке **Копии**. Сверьте даты. Копии сделаны независимо, поэтому связанные записи в разных продуктах могут относиться к разным моментам времени.
+2. Нажмите **Проверить набор**. Агент сверит состав файлов, контрольные суммы и целостность SQLite. Для CRM нужны локальный репозиторий CRM, Docker и место под временную базу PostgreSQL. Размер дампа не показывает, сколько места займёт развёрнутая база.
+3. В **Операциях** откройте **Перейти к восстановлению**, проверьте имена и подтвердите набор. Подтверждение действует 30 минут до следующей операции агента. Если изменились файлы, выберите их заново. Смена выделения в браузере не меняет уже проверенный набор.
+4. В **Операциях** под каждым продуктом появится результат. Для SQLite это каталог `~/bazaltix-backups/recovery-…/payload` с данными и настройками, для CRM — отдельный Compose-проект с работающей базой PostgreSQL. Сохраните пути и имя проекта. История содержит последние 20 операций. Храните восстановленные файлы в закрытом каталоге, они могут содержать секреты.
+
+Перед началом агент повторно проверяет весь набор и резерв диска. При ошибке следующие продукты пропускаются, уже восстановленные данные сохраняются. Рабочие приложения продолжают использовать прежние базы. Переключение рабочих данных, перенос между серверами и запуск восстановленных приложений в этот сценарий не входят. Для проверки запуска одной копии доступна команда **Копии → Пробный запуск**.
+
 ## Обслуживание
 
-Владелец открывает **Управление → Обслуживание**. Для панели и локального агента нужна одна версия. В 0.28.0 доступны девять локальных Compose-продуктов в стандартных соседних каталогах с исходным Git origin. Для этого раздела не нужны новые переменные окружения.
+Владелец открывает **Управление → Обслуживание**. Для панели и локального агента нужна одна версия. В 0.29.0 доступны девять локальных Compose-продуктов в стандартных соседних каталогах с исходным Git origin. Для этого раздела не нужны новые переменные окружения.
 
 1. Нажмите **Диагностика**. Разверните карточку, чтобы посмотреть состояние сервисов, журнал и результат проверки версии. Если контейнеры работают, а приложение недоступно, проверьте порт. Без Docker healthcheck статус «Работает» подтверждает только запуск процесса.
 2. Запуск и остановка используют существующие контейнеры. В CRM сначала запускаются PostgreSQL и Redis, затем API и веб-интерфейс. Остановка идёт в обратном порядке. Одноразовый init не запускается. Отдельный работающий сервис можно перезапустить внутри карточки. При изменении состава или состояния повторите диагностику. Перезапуск прерывает работу, запланируйте время заранее.
@@ -21,7 +32,7 @@ Hub обновляется отдельно. CMS и удалённые уста�
 
 ## Обновление Hub
 
-С версии 0.27.0 при подключённом агенте откройте **Управление → Настройки → Обновление Hub**. Для перехода на 0.28.0 достаточно подтвердить обновление в интерфейсе при чистой ветке main.
+С версии 0.27.0 при подключённом агенте откройте **Управление → Настройки → Обновление Hub**. Для перехода на 0.29.0 достаточно подтвердить обновление в интерфейсе при чистой ветке main.
 
 Для перехода с 0.26.0 один раз обновите панель и агент из каталога Hub.
 
@@ -37,7 +48,7 @@ git pull --ff-only && ./setup.sh --service
 
 ## Ключи интеграций
 
-Владелец открывает **Управление → Интеграции → Ключи интеграций**. Этот же экран доступен из настроек и мастера сценариев. Нужен агент Hub 0.28.0 на том же компьютере. Поддерживаются работающие проекты в соседних каталогах с обычным Docker Compose и стандартными локальными адресами.
+Владелец открывает **Управление → Интеграции → Ключи интеграций**. Этот же экран доступен из настроек и мастера сценариев. Нужен агент Hub 0.29.0 на том же компьютере. Поддерживаются работающие проекты в соседних каталогах с обычным Docker Compose и стандартными локальными адресами.
 
 ![Зависимые сценарии перед отключением выпуска документов](assets/keys.png)
 
@@ -55,7 +66,7 @@ git pull --ff-only && ./setup.sh --service
 
 ## Мастер сценариев
 
-Владелец Hub открывает **Управление → Мастер сценариев**. Обновите Hub и локальный агент до 0.28.0, Flow до 0.8.1. Включите [единый вход](SSO.md#редактор-flow) и выдайте себе доступ к Flow в разделе «Пользователи → Мой доступ».
+Владелец Hub открывает **Управление → Мастер сценариев**. Обновите Hub и локальный агент до 0.29.0, Flow до 0.8.1. Включите [единый вход](SSO.md#редактор-flow) и выдайте себе доступ к Flow в разделе «Пользователи → Мой доступ».
 
 | Сценарий | Что подготовить |
 | --- | --- |
@@ -74,7 +85,7 @@ git pull --ff-only && ./setup.sh --service
 
 ## Автоматизации
 
-В Hub 0.28.0 откройте **Управление → Автоматизации** или выберите «Автоматизации» в быстрых действиях. Нужны Flow 0.7.0 и [назначенный аккаунт Flow](SSO.md#редактор-flow). Доступ даёт права администратора Flow.
+В Hub 0.29.0 откройте **Управление → Автоматизации** или выберите «Автоматизации» в быстрых действиях. Нужны Flow 0.7.0 и [назначенный аккаунт Flow](SSO.md#редактор-flow). Доступ даёт права администратора Flow.
 
 ![Редактор сценария обслуживания в Hub](assets/automation.png)
 
@@ -247,7 +258,7 @@ cd Bazaltix-Hub
 
 ## Мастер установки
 
-Войдите как владелец и откройте **Управление → Мастер установки**. Нужны панель и локальный агент версии 0.28.0 на одном компьютере. Каждый продукт можно использовать самостоятельно.
+Войдите как владелец и откройте **Управление → Мастер установки**. Нужны панель и локальный агент версии 0.29.0 на одном компьютере. Каждый продукт можно использовать самостоятельно.
 
 1. Выберите готовый набор или отдельные приложения. Мастер установит отсутствующие продукты и оставит существующие установки на месте.
 2. Проверьте предложенные связи. Агент подключает сети Compose и создаёт общие ключи для Flow → Forms, Notify, Portal, Desk и Monitor → Desk. Для Flow → Desk доступно чтение. Чтобы разрешить создание обращений, используйте отдельное действие в разделе интеграций.
@@ -345,7 +356,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.28.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.29.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -500,7 +511,7 @@ python main.py
 
 ## Flow → Desk
 
-Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.28.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
+Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.29.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
 
 1. На карте нажмите **+ Соединить**, выберите Flow и Desk, затем **Подключение**. Стрелка показывает направление запроса. Flow читает новые обращения из Desk.
 2. Подтвердите перезапуск двух приложений. Агент сохранит прежние настройки и создаст отдельный FLOW_KEY. Уже заданные ключи не заменяются. Если связь настроена вручную, сразу выберите **Диагностика**.
@@ -517,11 +528,13 @@ python main.py
 
 ## English
 
-In 0.28.0, owners can use **Управление → Обслуживание** to inspect local Compose services, start or stop existing applications, restart a service and check multiple projects for updates. Confirm the eligible list before updating. Updates run sequentially with a backup and trial per product. A failure skips pending updates without rolling back earlier changes. Hub and CMS are separate.
+**Управление → Восстановление** verifies a set of trusted local backups and restores each to a separate destination. Select one copy per product. Confirm the verified set within 30 minutes before another job starts. SQLite data and settings go into separate directories. CRM requires its local checkout and Docker for an isolated PostgreSQL project. No production data is replaced or switched.
+
+In 0.29.0, owners can use **Управление → Обслуживание** to inspect local Compose services, start or stop existing applications, restart a service and check multiple projects for updates. Confirm the eligible list before updating. Updates run sequentially with a backup and trial per product. A failure skips pending updates without rolling back earlier changes. Hub and CMS are separate.
 
 The bell combines assigned apps with personal filters and read receipts. See [SSO](SSO.md) for setup.
 
-Hub 0.28.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
+Hub 0.29.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
 
 Use the [Notify wizard](#notify) with the matching local agent to select events and recipients for Monitor, Desk, Flow and pre-registered CRM webhooks. Recipient tests require confirmation and bypass quiet hours.
 
@@ -529,7 +542,7 @@ Install [Notify](https://github.com/pvtarget-glitch/Bazaltix-Notify) on port 817
 
 Pair Flow with Forms and CRM and optionally grant Desk ticket creation.
 
-Hub 0.28.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
+Hub 0.29.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
 
 Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
@@ -551,7 +564,7 @@ The integration key manager supports local CRM → Docs and Flow → Forms, Noti
 
 The five-step setup wizard installs selected apps, pairs supported services, configures optional SSO and Linux alerts, and checks startup. Complete recipient and account assignments in the job report. Settings includes owner-approved Hub updates with a database snapshot.
 
-Bazaltix Hub 0.28.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.29.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

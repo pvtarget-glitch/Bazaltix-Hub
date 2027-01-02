@@ -49,6 +49,12 @@ class Access(unittest.TestCase):
         self.assertEqual(c.get("/api/agent/settings/desk",headers=member).status_code,403)
         self.assertEqual(c.put("/api/agent/settings/desk",headers=member,json=update).status_code,403)
         self.assertEqual(c.put("/api/agent/settings/desk",headers={**owner,"Origin":"null"},json=update).status_code,403)
+        recovery="/api/agent/recovery"
+        confirm=dict(items={},confirmation=1)
+        self.assertEqual(c.post(recovery,headers=member,json=confirm).status_code,403)
+        self.assertEqual(c.post(recovery,headers={**owner,"Origin":"null"},json=confirm).status_code,403)
+        self.assertEqual(c.post(recovery,headers=owner,json=dict(items={},confirmation=0)).status_code,400)
+        self.assertEqual(c.post(recovery,headers=owner,json=dict(items={"forms":["x","y"]},confirmation=1)).status_code,400)
         fleet="/api/agent/fleet"
         check=dict(mode="check",items={"forms":""})
         self.assertEqual(c.get(fleet,headers=member).status_code,403)

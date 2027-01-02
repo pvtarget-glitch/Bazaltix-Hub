@@ -349,3 +349,10 @@ dialog.bz-card.flow-dialog{width:min(96vw,1220px);max-height:96dvh;padding:16px}
 .fleet-card details .row{padding-top:10px;margin-top:10px;border-top:1px solid var(--bz-line)}
 .fleet-host button:disabled{cursor:default}
 @media(max-width:600px){.fleet-card .row.push{width:100%;margin-left:0}.fleet-host button{padding:8px 10px}.fleet-card,.fleet-bar{padding:13px}}
+.recovery{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;width:100%;box-sizing:border-box}
+.recovery code{display:block;overflow-wrap:anywhere;white-space:normal;font-size:12px;min-width:0}
+.recovery button code{margin-top:5px}
+.recovery img{width:28px}
+.recovery label input{width:18px;height:18px;margin:0}
+.recovery label span{flex:1}
+.recovery .command{max-width:100%;min-width:0}

@@ -215,7 +215,7 @@ class Vault:
         preview = self.preview(items, policy)
         page = items[offset:offset+PAGE]
         for row in page:
-            del row["stamp"]
+            row["revision"] = row.pop("stamp")
         return dict(items=page, product=product, policy=policy, preview=preview, pageSize=PAGE,
                     count=len(items), bytes=sum(i["size"] or 0 for i in items), space=self.space())
 

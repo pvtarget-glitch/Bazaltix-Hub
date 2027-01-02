@@ -17,6 +17,7 @@ import bridge
 import compatibility
 import main
 import vault
+import recovery
 
 
 class StorageTest(unittest.TestCase):
@@ -112,6 +113,55 @@ class StorageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.archive("forms",action,path.name)
         agent.verify("forms",dest)
+
+    def selection(self):
+        return {p:[path.name,vault.inspect(path)[0]] for p,path in
+                (("forms",self.make(10)),("desk",self.make(11,pid="desk")))}
+
+    def test_recover_set(self):
+        items=self.selection()
+        def submit(items,confirmation):
+            job=bridge.dispatch(dict(op="recovery",items=items,confirmation=confirmation))["job"]
+            bridge.WORKER.join(5)
+            self.assertEqual(bridge.JOBS[0]["state"],"done")
+            return job["id"]
+        checked=submit(items,0)
+        self.assertFalse(list(self.base.glob("recovery-*")))
+        submit({},checked)
+        for step in bridge.JOBS[0]["result"]["steps"]:
+            agent.verify(step["product"],self.base/step["directory"])
+        self.assertEqual(len(list(self.base.glob("recovery-*"))),2)
+        self.assertNotIn("hidden-value",json.dumps(bridge.JOBS))
+        self.assertIn("error",bridge.dispatch(dict(op="recovery",items={},confirmation=checked)))
+
+    def test_recovery_preflight(self):
+        items=self.selection()
+        rows=recovery.prepare(items,0,[])
+        self.assertTrue(recovery.run(rows,"verify",lambda _:None))
+        job=dict(id=8,state="done",action="recovery",subject="verify",result=dict(steps=rows),finished=time.time())
+        for data,key,jobs in [(items,8,[job]),({},7,[job]),({},8,[dict(job,finished=time.time()-1900)]),
+                              ({},8,[dict(job,state="error")]),({"forms":items["desk"]},0,[])]:
+            with self.assertRaises(ValueError):
+                recovery.prepare(data,key,jobs)
+        plan=recovery.prepare({},8,[job])
+        (self.base/items["desk"][0]/"payload"/".env").write_text("changed")
+        self.assertFalse(recovery.run(plan,"restore",lambda _:None))
+        self.assertEqual(plan[1]["problem"],"changed")
+        self.assertEqual(plan[0]["state"],"skipped")
+        self.assertFalse(list(self.base.glob("recovery-*")))
+
+    def test_recovery_space_and_failure(self):
+        items=self.selection()
+        rows=recovery.prepare(items,0,[])
+        with patch.object(vault.Vault,"require_space",side_effect=ValueError()) as check:
+            self.assertFalse(recovery.run(rows,"verify",lambda _:None))
+            check.assert_called_once_with(sum(row["size"] for row in rows))
+        self.assertEqual(rows[0]["problem"],"space")
+        rows=recovery.prepare(items,0,[])
+        with patch.object(agent,"archive",side_effect=OSError()) as run:
+            self.assertFalse(recovery.run(rows,"restore",lambda _:None))
+            self.assertEqual(run.call_count,1)
+        self.assertEqual([s["state"] for s in rows],["error","skipped"])
 
     def test_links_invalid_names_and_foreign_paths(self):
         path=self.make(1)

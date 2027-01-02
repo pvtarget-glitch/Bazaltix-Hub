@@ -112,7 +112,7 @@ def trial(pid,folder,revision,path):
     return result
 
 
-def archive(pid,action,subject):
+def archive(pid,action,subject,expected=None):
     """Browser jobs accept a validated basename or a cleanup preview token only."""
     store=storage()
     if action=="clean":
@@ -130,6 +130,8 @@ def archive(pid,action,subject):
         raise ValueError()
     path=store.path(pid,subject)
     stamp,size=vault.inspect(path)
+    if expected is not None and stamp!=expected:
+        raise ValueError("Копия изменилась")
     if action=="restore":
         store.require_space(size)
         with store.connection() as db:

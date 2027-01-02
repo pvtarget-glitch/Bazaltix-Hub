@@ -138,7 +138,7 @@ async function showStorage(){
           if(page==='backups')await showStorage()
         }finally{e.target.disabled=false}
       }),button('Проверить',()=>archiveDialog(product,copy,false)),button('Восстановить',()=>archiveDialog(product,copy,true)))
-      if(agent.version==='0.28.0')actions.append(button('Пробный запуск',()=>trialDialog(product,copy)))
+      if(agent.version==='0.29.0')actions.append(button('Пробный запуск',()=>trialDialog(product,copy)),button('В набор',()=>selectRecovery(product,copy)))
     }
     const meta=el('div');meta.append(title,el('code',copy.name))
     row.append(meta,actions);cards.append(row)

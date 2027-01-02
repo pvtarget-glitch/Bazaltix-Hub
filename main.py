@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.28.0"
+VERSION = "0.29.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -712,6 +712,24 @@ async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(
         raise HTTPException(400,"Проверьте значения полей")
     await require_pairing_agent()
     return await agent_request("configure",product=pid,**data.model_dump())
+
+
+class RecoveryPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    items:dict[str,list[str]]=Field(max_length=9)
+    confirmation:int=Field(ge=0)
+
+
+@app.post("/api/agent/recovery")
+async def recover_set(data:RecoveryPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if (bool(data.items)==bool(data.confirmation) or any(
+        p not in PORTS or p=="cms" or len(pair)!=2 or any(len(v)>64 for v in pair)
+        for p,pair in data.items.items())):
+        raise HTTPException(400,"Проверьте набор копий.")
+    await require_pairing_agent()
+    return await agent_request("recovery",**data.model_dump())
 
 
 class FleetPlan(BaseModel):
