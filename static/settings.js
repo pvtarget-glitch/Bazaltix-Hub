@@ -1,6 +1,7 @@
 'use strict'
 const configLabels={
   MONITOR_AGENT:'Логин исполнителя инцидентов Monitor',
+  FLOW_DOCS_TEMPLATE:'Шаблон Docs для Flow · ID:версия',
   ALLOW_REGISTRATION:'Регистрация организаций',TZ:'Часовой пояс',
   WIDGET_ORIGIN:'Адрес сайта для виджета',RESPONSE_HOURS:'Срок первого ответа, ч',
   CRM_DOCS_TEMPLATES:'Шаблоны, доступные CRM'
@@ -44,7 +45,7 @@ function settingsList(){
   }
   cards.append(el('p','CMS настраивается отдельно в панели сайта. Для единого входа откройте «Пользователи».'))
 }
-async function configureApp(id){
+async function configureApp(id,pin=''){
   const heading='Настройки · '+name(id),status=el('p','Загружаем настройки…')
   modal(heading,status)
   if(location.origin!==profile.origin){status.textContent='Откройте Hub по адресу '+profile.origin;return}
@@ -56,7 +57,7 @@ async function configureApp(id){
   for(const [key,value] of Object.entries(model.values)){
     const label=el('label',configTitle(key))
     const input=el(key==='ALLOW_REGISTRATION'?'select':'input')
-    fields[key]=input;input.name=key;input.required=key!=='WIDGET_ORIGIN'
+    fields[key]=input;input.name=key;input.required=!['WIDGET_ORIGIN','FLOW_DOCS_TEMPLATE'].includes(key)
     if(key==='ALLOW_REGISTRATION'){
       for(const [v,title] of Object.entries(registration))input.append(new Option(title,v))
     }else if(key.endsWith('_PORT')||key==='RESPONSE_HOURS'){
@@ -64,11 +65,12 @@ async function configureApp(id){
     }else{
       input.maxLength=200
       if(key==='WIDGET_ORIGIN'){input.placeholder='https://example.org';input.type='url';input.pattern='https?://[a-zA-Z0-9.\\-]+(:[0-9]{1,5})?'}
+      if(key==='FLOW_DOCS_TEMPLATE'){input.placeholder='1:1';input.pattern='[1-9][0-9]{0,8}:[1-9][0-9]{0,8}'}
       if(key==='CRM_DOCS_TEMPLATES')input.pattern='[1-9][0-9]*(,[1-9][0-9]*)*'
     }
-    input.value=value
+    input.value=key==='FLOW_DOCS_TEMPLATE'&&pin?pin:value
     label.append(input)
-    const hint={MONITOR_AGENT:'Desk 0.6.0 и новее. Если сотрудник недоступен, обращение получит admin.',TZ:'Название зоны IANA, например Europe/Moscow или UTC.',WIDGET_ORIGIN:'Только адрес с протоколом, без пути и завершающего слеша. Очистите поле, чтобы запретить внешнее встраивание.',CRM_DOCS_TEMPLATES:'ID через запятую без пробелов. Проверьте содержимое шаблонов.'}
+    const hint={FLOW_DOCS_TEMPLATE:'Оставьте пустым для отключения. Выбрать разрешённый шаблон можно в мастере сценариев.',MONITOR_AGENT:'Desk 0.6.0 и новее. Если сотрудник недоступен, обращение получит admin.',TZ:'Название зоны IANA, например Europe/Moscow или UTC.',WIDGET_ORIGIN:'Только адрес с протоколом, без пути и завершающего слеша. Очистите поле, чтобы запретить внешнее встраивание.',CRM_DOCS_TEMPLATES:'ID через запятую без пробелов. Проверьте содержимое шаблонов.'}
     if(hint[key])label.append(el('small',hint[key]))
     form.append(label)
   }

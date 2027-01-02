@@ -64,7 +64,7 @@ class SettingsTests(unittest.TestCase):
         for pid,key,v in [("desk","ADMIN_PASSWORD","test"),("desk","DESK_PORT","22"),
                           ("desk","WIDGET_ORIGIN","https://user:pw@example.org"),
                           ("desk","RESPONSE_HOURS","4\nOTHER=1"),("desk","RESPONSE_HOURS","721"),
-                          ("crm","TZ","../UTC"),("docs","CRM_DOCS_TEMPLATES","1,0"),
+                          ("crm","FLOW_DOCS_TEMPLATE","1:0"),("crm","TZ","../UTC"),("docs","CRM_DOCS_TEMPLATES","1,0"),
                           ("crm","ALLOW_REGISTRATION","on"),("cms","CMS_PORT","8080")]:
             with self.assertRaises(ValueError):
                 settings.validate(pid,{key:v})
@@ -164,19 +164,29 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(key,settings.pair.get((flow/".env").read_text(),"FLOW_WRITE_KEY"))
 
     def test_flow_pair_forms_and_crm(self):
-        for name in ("Forms","Flow","CRM","Notify"):
+        for name in ("Forms","Flow","CRM","Notify","Portal"):
             folder=self.hub.parent/("Bazaltix-"+name)
             folder.mkdir()
             (folder/".git").mkdir()
             (folder/".env").write_text("ADMIN_PASSWORD=test\n")
-            (folder/"compose.yaml").write_text("FORMS_FLOW_KEY NOTIFY_FLOW_KEY")
+            (folder/"compose.yaml").write_text("FORMS_FLOW_KEY NOTIFY_FLOW_KEY PORTAL_FLOW_KEY")
         flow=self.hub.parent/"Bazaltix-Flow"/".env"
         original=pairing.command
         def command(folder,*args,**kwargs):
             if "port" in args:
-                return "127.0.0.1:"+("8170" if folder.name.endswith("Notify") else "8090" if folder.name.endswith("Forms") else "8080")
+                return "127.0.0.1:"+("8120" if folder.name.endswith("Portal") else "8170" if folder.name.endswith("Notify") else "8090" if folder.name.endswith("Forms") else "8080")
             return original(folder,*args,**kwargs)
         with patch.object(pairing,"command",side_effect=command),patch.object(settings,"flow_probe",return_value=True):
+            portal=self.hub.parent/"Bazaltix-Portal"/".env"
+            before=(flow.read_text(),portal.read_text())
+            with patch.object(settings,"flow_probe",return_value=False):
+                self.assertEqual(settings.connect_flow(38,"portal",""),"restored")
+            self.assertEqual(before,(flow.read_text(),portal.read_text()))
+            self.assertEqual(settings.connect_flow(39,"portal",""),"verified")
+            self.assertIn("PORTAL_URL=http://127.0.0.1:8120",flow.read_text())
+            pk=settings.pair.get(flow.read_text(),"PORTAL_FLOW_KEY")
+            self.assertEqual(len(pk),64)
+            self.assertEqual(pk,settings.pair.get(portal.read_text(),"PORTAL_FLOW_KEY"))
             self.assertEqual(settings.connect_flow(40,"notify",""),"verified")
             self.assertIn("NOTIFY_URL=http://127.0.0.1:8170",flow.read_text())
             nk=settings.pair.get(flow.read_text(),"NOTIFY_FLOW_KEY")

@@ -310,7 +310,7 @@ PROBE_LOCK=threading.Lock()
 
 
 def check_route(pair,delivery):
-    if pair in ("flow:forms","flow:notify","flow:crm") and delivery is False:
+    if pair in ("flow:forms","flow:notify","flow:crm","flow:portal") and delivery is False:
         try:
             return {"code":"authorized" if settings.flow_probe(pair.split(":")[1]) else "missing"}
         except pairing.ERRORS:
@@ -416,7 +416,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.24.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.25.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -460,7 +460,7 @@ def dispatch(msg):
     if msg.get("op")!="start" or set(msg)!=keys:
         raise ValueError()
     action,target,secret=msg["action"],msg["target"],msg["secret"]
-    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk","flow:desk","flow:forms","flow:notify","flow:crm"}):
+    if action not in ACTIONS or (action=="connect" and pid+":"+target not in agent.CONNECTIONS|{"monitor:desk","flow:desk","flow:forms","flow:notify","flow:crm","flow:portal"}):
         raise ValueError()
     if action!="connect" and target:
         raise ValueError()

@@ -141,10 +141,12 @@ async def collect(client, pid, user, url, scope="inbox",query=None):
         route={"crm":"/api/auth/hub/search","cms":"/admin?hub=search"}.get(pid,"/api/hub/search")
     if scope=="client":
         route="/api/auth/hub/client" if pid=="crm" else "/api/hub/client"
+    if scope=="readiness":
+        route="/api/hub/readiness/"+query
     ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
     try:
         async with client.stream("POST" if scope in ("search","client") else "GET",url+route,
-                json={"query":query} if scope=="search" else query,headers={
+                json={"query":query} if scope=="search" else query if scope=="client" else None,headers={
                 "Origin":accounts.origin(),"Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
             if response.status_code!=200:
                 return None
@@ -153,7 +155,7 @@ async def collect(client, pid, user, url, scope="inbox",query=None):
                 raw.extend(chunk)
                 if len(raw)>32768:
                     return None
-        if scope=="client":
+        if scope in ("client","readiness"):
             return json.loads(raw)
         if scope=="search":
             return search_items(pid,json.loads(raw)["results"])

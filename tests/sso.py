@@ -81,6 +81,22 @@ with ExitStack() as stack:
     tid=response.raise_for_status().json()['id']
     owner={'Authorization':'Bearer '+client.post(url+'/api/login',json={'password':password}).raise_for_status().json()['token'],'Origin':url}
     assert not client.get(url+'/api/inbox',headers=owner).json()['sources']
+    endpoint=url+'/api/automation/check/'
+    assert client.post(endpoint+'order',headers={**owner,'Origin':'https://example.org'}).status_code==403
+    assert client.post(endpoint+'order',headers=owner).json()['checks']=={'flow':'assign'}
+    for enabled in (True,False):
+        page.get_by_text('Мой доступ',exact=True).click()
+        page.locator('dialog input[name=flow]').set_checked(enabled)
+        page.locator('dialog button.primary').click()
+        page.locator('dialog[open]').wait_for(state='hidden')
+        if enabled:
+            page.click('#scenario')
+            page.click('[data-scenario=order]')
+            page.get_by_text('Открыть черновик',exact=True).click()
+            frame=page.frame_locator('.flow-dialog iframe')
+            frame.locator('#editor').wait_for()
+            assert frame.locator('#preset').input_value()=='order'
+            page.click('#close')
     page.get_by_text('Добавить пользователя',exact=True).click()
     page.locator('dialog input').first.fill('tester')
     page.locator('dialog input[type=password]').fill(password)
@@ -123,6 +139,7 @@ with ExitStack() as stack:
     tab.wait_for_selector('#submit')
     tab.close()
     member = {'Authorization':'Bearer '+page.evaluate('sessionStorage.hub'),'Origin':url}
+    assert client.post(endpoint+'service',headers=member).status_code==403
     assert client.get(url+'/api/users',headers=member).status_code==403
     assert client.post(url+'/api/sso/crm',headers=member).status_code==403
     feed=client.get(url+'/api/inbox',headers=member).raise_for_status().json()

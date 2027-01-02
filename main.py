@@ -22,14 +22,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.24.0"
+VERSION = "0.25.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
 PRODUCTS = json.loads((ROOT/"static/products.json").read_text())
 PORTS = dict(crm=8080, cms=None, forms=8090, docs=8100, desk=8110, portal=8120, analytics=8130, monitor=8150,flow=8160,notify=8170)
 PAIRS = ["forms:analytics","forms:crm","portal:desk","portal:docs","portal:crm",
-         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk","flow:desk","flow:forms","flow:crm","flow:notify","monitor:notify","desk:notify","crm:notify"]
+         "desk:forms","desk:crm","docs:forms","docs:crm","cms:forms","cms:analytics","monitor:desk","flow:desk","flow:forms","flow:crm","flow:portal","flow:notify","monitor:notify","desk:notify","crm:notify"]
 PASSWORD = os.getenv("ADMIN_PASSWORD","")
 states = {}
 sessions = {}
@@ -387,6 +387,46 @@ def me(user=Depends(principal)):
                 username=user["username"],owner=user["id"]=="admin",version=VERSION,
                 apps=[dict(id=pid,account=user["grants"].get(pid,""),ready=pid in connected)
                       for pid in options],origin=accounts.origin())
+
+
+PRESETS={"order":["flow"],"lead":["flow","forms","crm"],
+         "service":["flow","forms","crm","docs","notify","portal"]}
+
+
+@app.post("/api/automation/check/{preset}")
+async def automation_check(preset:str,request:Request,user=Depends(principal)):
+    if user["id"]!="admin" or request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Нужен владелец Hub")
+    if preset not in PRESETS:
+        raise HTTPException(404)
+    ids=PRESETS[preset]
+    connected=accounts.key("flow") and target("flow")
+    result={"checks":{"flow":"assign" if connected else "sso"},"forms":[],"templates":[]}
+    async with httpx.AsyncClient(timeout=7,trust_env=False,follow_redirects=False) as client:
+        probes=asyncio.gather(*(limited(client,p) for p in ids))
+        if connected and user["grants"].get("flow")=="admin":
+            try:
+                reply=await asyncio.wait_for(inbox.collect(client,"flow",user,target("flow"),"readiness",preset),8)
+            except asyncio.TimeoutError:
+                reply=None
+            result["checks"]["flow"]="unavailable"
+            if isinstance(reply,dict) and isinstance(reply.get("checks"),dict):
+                result["checks"]["flow"]="ok"
+                for pid in ids[1:]:
+                    code=reply["checks"].get(pid)
+                    result["checks"][pid]=code if isinstance(code,str) and code in {
+                        "ok","missing","scope","name","tenant","status","denied","form","route",
+                        "link","blocked","pin","template"} else "unavailable"
+                for key,field,pattern in (("forms","id","[a-f0-9]{32}"),("templates","pin","[1-9][0-9]{0,8}:[1-9][0-9]{0,8}")):
+                    rows=reply.get(key)
+                    if isinstance(rows,list):
+                        result[key]=[{field:r[field],"title":r["title"][:80]} for r in rows[:40]
+                                     if isinstance(r,dict) and isinstance(r.get("title"),str)
+                                     and isinstance(r.get(field),str) and re.fullmatch(pattern,r[field])]
+        result["apps"]=[{k:row[k] for k in ("id","version","status")} for row in await probes]
+    if await principal(request)!=user:
+        raise HTTPException(409,"Права изменились")
+    return result
 
 
 @app.post("/api/automation")
