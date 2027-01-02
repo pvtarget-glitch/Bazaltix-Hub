@@ -76,8 +76,10 @@ function scenarioFix(id,code){
   if(code==='assign')return button('Мой доступ',async()=>{
     try{editUser((await api('users')).users.find(x=>x.id==='admin'))}catch(e){notice(e.message)}
   })
-  if(code==='link')return link('Инструкция',repo('docs')+'#readme')
+  if(code==='template'&&local==='local')return button('Шаблоны Docs',()=>configureApp('docs'))
+  if(code==='link')return button('Подключить Docs',()=>bindingPanel('crm:docs'))
   if(code==='status'||code==='tenant')return button('Portal → CRM',()=>connectPair('portal:crm'))
+  if(['denied','missing','scope','name'].includes(code)&&managedRoutes['flow:'+id])return button('Настроить',()=>bindingPanel('flow:'+id))
   if(['denied','missing','scope','name','route'].includes(code))return button(code==='route'?'Настроить маршрут':'Подключить',()=>connectPair('flow:'+id))
   if(code==='unavailable'&&local==='local')return button('Проверить версию',()=>confirmJob('check',id))
   if(code==='offline')return button('Установка',()=>openWizard())
@@ -102,7 +104,7 @@ async function scenarioCheck(preset){
     missing:'Подключите приложение к Flow.',denied:'Ключ подключения отклонён.',
     scope:'Нужен ключ CRM с правом orders:create.',name:'Нужен ключ flow только с правом orders:create.',
     form:'Опубликуйте форму для Flow без прямой отправки в CRM. Нужны имя и телефон'+(preset==='service'?', а также текстовое поле для кода Portal.':'.'),
-    link:'Свяжите CRM с Docs через link_crm.py enable в каталоге Docs.',
+    link:'Разрешите выпуск документов из CRM.',
     blocked:'Сначала проверьте подключение CRM.',template:'Разрешите CRM хотя бы один шаблон Docs.',
     pin:'Закрепите версию шаблона в CRM.',route:'Настройте маршрут для flow.run.',
     status:'Подключите CRM с правом orders:status.',tenant:'Выберите ту же организацию CRM, что и у Flow.',
@@ -128,7 +130,7 @@ async function scenarioCheck(preset){
         copy.append(pick)
         if(agent.connected&&agent.version===data.version&&agent.projects.crm==='local'){
           row.append(button('В настройки CRM',()=>configureApp('crm',pick.value)))
-        }else copy.append(el('p','Задайте FLOW_DOCS_TEMPLATE в CRM по номеру выбранной версии.'))
+        }else copy.append(el('p','Чтобы выбрать шаблон в Hub, подключите локальный агент и обновите CRM.'))
       }else if(!['blocked','unknown'].includes(code))row.append(scenarioFix(id,code))
     }
     list.append(row)

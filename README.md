@@ -2,13 +2,31 @@
 
 # Bazaltix Hub
 
-**0.25.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.26.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
 
+## Ключи интеграций
+
+Владелец открывает **Управление → Интеграции → Ключи интеграций**. Этот же экран доступен из настроек и мастера сценариев. Нужен агент Hub 0.26.0 на том же компьютере. Поддерживаются работающие проекты в соседних каталогах с обычным Docker Compose и стандартными локальными адресами.
+
+![Зависимые сценарии перед отключением выпуска документов](assets/keys.png)
+
+| Связь | Действия в Hub |
+| --- | --- |
+| CRM 1.1.0-beta.13 → Docs 0.7.0 | Выбрать компанию для выпуска, подключить, заменить ключ, отключить |
+| Flow 0.8.1 → Forms 0.7.0, Notify 0.5.1 или Portal 0.6.1 | Подключить, заменить ключ, отключить каждую связь отдельно |
+| Flow 0.8.1 → CRM 1.1.0-beta.13 | Вставить выданный владельцем CRM ключ и отключить его в Flow. Отзыв выполняет владелец в CRM → Интеграции → API и Webhooks |
+
+**Первый выпуск из CRM.** Выберите CRM → Docs и организацию. Если она одна, Hub выберет её автоматически. Мастер поддерживает до 100 организаций. Подтвердите подключение. Агент добавит Docs в сеть CRM, создаст общий ключ, перезапустит Docs, API и веб-интерфейс CRM и проверит доступ к каталогу шаблонов. Flow для этого не требуется. Для автоматического выпуска выберите разрешённую редакцию в мастере сценариев. При подключении и отключении выпуск из Flow требует повторного выбора шаблона. Замена ключа сохраняет шаблон. Отключение оставляет архив и сеть для импорта в Docs.
+
+**Перед подтверждением** проверьте версии и зависимые сценарии. Агент читает обе ветки и очередь локального Flow. При активных сценариях, незавершённых шагах или недоступном отчёте установленного Flow отключение заблокировано. Дайте очереди завершиться до постановки на паузу. Проверка не охватывает сторонних потребителей и другие компьютеры. Замена общего ключа отключит внешних потребителей со старым ключом.
+
+Агент проверяет состояние повторно перед записью. Общие ключи генерируются на хосте и не показываются в браузере. В журнале видны действие и результат. В случае ошибки агент пытается восстановить прежние параметры из закрытой копии в `.agent/settings`. Во время перезапуска возможен перерыв в работе.
+
 ## Мастер сценариев
 
-Владелец Hub открывает **Управление → Мастер сценариев**. Обновите Hub и локальный агент до 0.25.0, Flow до 0.8.0. Включите [единый вход](SSO.md#редактор-flow) и выдайте себе доступ к Flow в разделе «Пользователи → Мой доступ».
+Владелец Hub открывает **Управление → Мастер сценариев**. Обновите Hub и локальный агент до 0.26.0, Flow до 0.8.1. Включите [единый вход](SSO.md#редактор-flow) и выдайте себе доступ к Flow в разделе «Пользователи → Мой доступ».
 
 | Сценарий | Что подготовить |
 | --- | --- |
@@ -20,14 +38,14 @@
 
 1. Выберите сценарий. Мастер проверит адреса приложений в Hub и доступ к API из Flow. Для изменения локальных подключений нужен агент. Подтвердите каждую операцию отдельно.
 2. Для полной цепочки создайте в CRM ключ с именем `flow` и единственным правом `orders:create`. Подключите Portal к той же организации с отдельным ключом `orders:status`. В Notify настройте маршрут `flow.run` или `*` для Flow.
-3. Если выпуск документов из CRM ещё не подключён, для одной организации запустите `python3 link_crm.py enable` из каталога [Docs](https://github.com/pvtarget-glitch/Bazaltix-Docs). Команда пересобирает оба приложения. В мастере выберите разрешённую редакцию шаблона, проверьте и подтвердите изменение в настройках CRM. Выбранная версия действует для всех сценариев Flow этой организации.
+3. В строке Docs нажмите «Подключить Docs», выберите компанию и подтвердите операцию. Вернитесь в мастер, выберите разрешённую редакцию шаблона и подтвердите изменение в настройках CRM. Выбранная версия действует для всех сценариев Flow этой организации.
 4. Вернитесь в мастер, нажмите «Проверить снова», выберите анкету и откройте черновик. Проверьте соответствие полей, особенно код Portal, и сохраните сценарий в Flow.
 
 Проверка не создаёт заказы и документы и не отправляет сообщения. Готовность маршрута означает наличие активного правила. Доставку и код конкретного клиента проверяют отдельно. Для работы без Hub откройте Flow напрямую.
 
 ## Автоматизации
 
-В Hub 0.25.0 откройте **Управление → Автоматизации** или выберите «Автоматизации» в быстрых действиях. Нужны Flow 0.7.0 и [назначенный аккаунт Flow](SSO.md#редактор-flow). Доступ даёт права администратора Flow.
+В Hub 0.26.0 откройте **Управление → Автоматизации** или выберите «Автоматизации» в быстрых действиях. Нужны Flow 0.7.0 и [назначенный аккаунт Flow](SSO.md#редактор-flow). Доступ даёт права администратора Flow.
 
 ![Редактор сценария обслуживания в Hub](assets/automation.png)
 
@@ -186,7 +204,7 @@ cd Bazaltix-Hub
 | Продукт | Доступные параметры |
 | --- | --- |
 | Все девять локальных Compose-приложений | Порт на 127.0.0.1 от 1024 до 65535 |
-| CRM | Регистрация организаций и часовой пояс IANA |
+| CRM | Регистрация организаций, версия шаблона Docs для Flow и часовой пояс IANA |
 | Docs | Разрешённые ID шаблонов для CRM через запятую и часовой пояс IANA |
 | Desk | Срок первого ответа от 1 до 720 часов и адрес сайта для встраивания виджета |
 
@@ -294,7 +312,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.25.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.26.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -449,7 +467,7 @@ python main.py
 
 ## Flow → Desk
 
-Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.25.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
+Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.26.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
 
 1. На карте нажмите **+ Соединить**, выберите Flow и Desk, затем **Подключение**. Стрелка показывает направление запроса. Flow читает новые обращения из Desk.
 2. Подтвердите перезапуск двух приложений. Агент сохранит прежние настройки и создаст отдельный FLOW_KEY. Уже заданные ключи не заменяются. Если связь настроена вручную, сразу выберите **Диагностика**.
@@ -468,7 +486,7 @@ python main.py
 
 The bell combines assigned apps with personal filters and read receipts. See [SSO](SSO.md) for setup.
 
-Hub 0.25.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
+Hub 0.26.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
 
 Use the [Notify wizard](#notify) with the matching local agent to select events and recipients for Monitor, Desk, Flow and pre-registered CRM webhooks. Recipient tests require confirmation and bypass quiet hours.
 
@@ -476,7 +494,7 @@ Install [Notify](https://github.com/pvtarget-glitch/Bazaltix-Notify) on port 817
 
 Pair Flow with Forms and CRM and optionally grant Desk ticket creation.
 
-Hub 0.25.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
+Hub 0.26.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
 
 Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
@@ -494,7 +512,9 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.25.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+The integration key manager supports local CRM → Docs and Flow → Forms, Notify and Portal. It checks versions and pending Flow steps before disconnection. CRM API keys are still issued and revoked by the CRM owner.
+
+Bazaltix Hub 0.26.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

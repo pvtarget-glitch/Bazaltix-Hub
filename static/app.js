@@ -174,7 +174,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.25.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.26.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -215,7 +215,7 @@ $('wizard').onclick=openWizard
 $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
-const verbs={settings:'Настройки',wizard:'Мастер установки',pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
+const verbs={binding:'Ключ интеграции',settings:'Настройки',wizard:'Мастер установки',pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
 const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
 const jobTitle=j=>j.action==='wizard'?verbs.wizard:verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
 function agentBar(){
@@ -251,8 +251,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.25.0'){
-      body.append(el('p','Перезапустите агент версии 0.25.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.26.0'){
+      body.append(el('p','Перезапустите агент версии 0.26.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -341,6 +341,7 @@ function operationList(){
     const trial=job.result?.trial
     if(job.action==='connect'&&job.target==='notify'&&job.state!=='running')row.append(el('p',routeResult(job)))
     else if(job.action==='connect'&&['monitor','flow'].includes(job.product)&&job.state==='error')row.append(el('p',configMessages[job.result?.settings]||'Проверьте версии приложений и настройки.'))
+    else if(job.action==='binding')bindingResult(row,job)
     else if(job.action==='settings')settingsResult(row,job)
     else if(job.action==='wizard')wizardProgress(row,job)
     else if(['pair','unpair'].includes(job.action))row.append(el('p','#'+job.id+' · '+pairingResult(job)))
@@ -373,7 +374,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.25.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.26.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

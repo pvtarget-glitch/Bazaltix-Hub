@@ -31,9 +31,10 @@ function settingsList(){
     cards.append(el('p','Запустите локальный агент версии '+data.version+' в каталоге обновлённого Hub.'),command('./setup.sh --service'))
     return
   }
+  cards.append(button('Ключи интеграций',()=>bindingPanel()))
   for(const [id,state] of Object.entries(agent.projects)){
     const row=el('section','','bz-card row listrow'),text=el('div','','config-summary')
-    const extra={crm:'Регистрация и часовой пояс',desk:'Срок ответа и виджет',docs:'Шаблоны CRM и часовой пояс'}
+    const extra={crm:'Регистрация, шаблон Docs и часовой пояс',desk:'Срок ответа и виджет',docs:'Шаблоны CRM и часовой пояс'}
     text.append(el('strong',name(id)),el('small',(extra[id]?extra[id]+' · ':'')+'Локальный порт'))
     row.append(icon(id),text)
     if(state==='local'){

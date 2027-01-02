@@ -19,7 +19,7 @@ const recipes={
   'desk:forms':['Обращения из анкет','В Desk настройте FORMS_NETWORK, FORMS_ID и FORMS_PASSWORD по инструкции. В разделе «Обзор» получите ответы и проверьте импорт.'],
   'desk:crm':['Заказ из обращения','В CRM → API и Webhooks создайте отдельный ключ с orders:create и orders:status. Отправьте тестовое обращение в CRM и обновите статус в Desk.'],
   'docs:forms':['Заполнение по анкете','В Docs откройте «Импорт из CRM и Forms», войдите в Forms и проверьте поля тестового ответа.'],
-  'docs:crm':['Заполнение по заказу','В Docs откройте импорт, войдите в CRM и выберите заказ. Сверьте реквизиты до выпуска. Для выпуска из CRM нужно отдельное подключение в Docs.'],
+  'docs:crm':['Заполнение по заказу','В Docs откройте импорт, войдите в CRM и выберите заказ. Сверьте реквизиты до выпуска. Для выпуска из CRM нажмите «Выпуск из CRM» и выберите компанию.'],
   'cms:forms':['Формы на сайте','В Forms → Поделиться скачайте каталог для CMS. Поместите bazaltix-forms.json в storage CMS, обновите редактор и выберите анкету в блоке «Форма заявки». Опубликуйте и отправьте тестовый ответ.'],
   'cms:analytics':['Статистика сайта','Задайте BZ_ANALYTICS_URL и BZ_ANALYTICS_SITE в окружении PHP. Проверьте посещение в Analytics после согласия на сайте.']
 }
@@ -54,6 +54,7 @@ function linkDetail(pair){
   }
 }
 function connectPair(pair){
+  if(managedRoutes[pair]&&pair!=='flow:notify'&&agent.connected&&agent.version===data.version)return bindingPanel(pair)
   if(pair.endsWith(':notify')&&agent.connected&&agent.version===data.version)return notifyWizard(pair)
   if(manualNotify(pair))return modal(routeName(pair),el('p',recipes[pair][1]),link('Инструкция',repo(pair.split(':')[0])))
   const [a,b]=pair.split(':')
@@ -77,7 +78,7 @@ function showLinks(){
   for(const item of data.items.filter(s=>data.pairs.some(p=>p.split(':').includes(s.id))))select.append(new Option(name(item.id),item.id))
   select.value=linkProduct
   select.onchange=()=>{linkProduct=select.value;render()}
-  filters.append(select);cards.append(filters)
+  filters.append(select);cards.append(filters,button('Ключи интеграций',()=>bindingPanel()))
   for(const pair of data.pairs){
     const [a,b]=pair.split(':'),watch=data.links.includes(pair)
     if((linkProduct&&![a,b].includes(linkProduct))||(linkMode==='watch'&&!watch)||(linkMode==='review'&&!review(pair)))continue
@@ -96,11 +97,12 @@ function showLinks(){
       actions.append(button('Диагностика',()=>probeDialog(pair)))
     }
     if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair)))
+    if(pair==='docs:crm')actions.append(button('Выпуск из CRM',()=>bindingPanel('crm:docs')))
     routeManageButton(actions,pair)
     if(routeInfo(pair))actions.append(el("small",routeText(routeInfo(pair))))
     box.append(route,actions);cards.append(box)
   }
-  if(cards.children.length===1)cards.append(el('p','По этому фильтру связей нет.'))
+  if(cards.children.length===2)cards.append(el('p','По этому фильтру связей нет.'))
 }
 
 const diagnosis={

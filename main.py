@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.25.0"
+VERSION = "0.26.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -538,7 +538,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("metrics","logs","backups","diagnose","pairings","notify") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("binding","metrics","logs","backups","diagnose","pairings","notify") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -660,6 +660,29 @@ async def change_pairing(data:Pairing,request:Request,key=Depends(admin)):
         raise HTTPException(400,"Проверьте список приложений и их адреса")
     await require_pairing_agent()
     return await agent_request("pair",**data.model_dump())
+
+
+class BindingChange(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    revision:str=Field(pattern="^[a-f0-9]{64}$")
+    change:str=Field(pattern="^(enable|disable|rotate)$")
+    org:str=Field(default="",pattern="^([a-f0-9-]{36})?$")
+
+
+@app.get("/api/agent/bindings/{route}")
+@app.put("/api/agent/bindings/{route}")
+async def binding(route:str,request:Request,data:BindingChange|None=None,key=Depends(admin)):
+    if route not in ("crm:docs","flow:forms","flow:notify","flow:portal","flow:crm"):
+        raise HTTPException(404)
+    if request.method=="PUT":
+        if request.headers.get("origin")!=accounts.origin():
+            raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+        if not data:
+            raise HTTPException(422)
+    await require_pairing_agent()
+    if request.method=="GET":
+        return await agent_request("binding",route=route)
+    return await agent_request("rekey",route=route,**data.model_dump())
 
 
 class SettingsChange(BaseModel):

@@ -136,6 +136,7 @@ function mapRoutePanel(panel,pair){
   const actions=el('div','','row')
   if(a!=='cms'&&pair!=='desk:forms')actions.append(button('Подключение',()=>connectPair(pair),'primary'))
   else panel.append(el('p','Настраивается вручную.'))
+  if(pair==='docs:crm')actions.append(button('Выпуск из CRM',()=>bindingPanel('crm:docs')))
   if(a!=='cms'&&!manualNotify(pair))actions.append(button('Диагностика',()=>probeDialog(pair)))
   actions.append(button('Как проверить',()=>linkDetail(pair)),button(watch?'Снять с контроля':'Наблюдать',async e=>{
     e.currentTarget.disabled=true

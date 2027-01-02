@@ -21,6 +21,7 @@ import agent
 import pairing
 import wizard
 import settings
+import bindings
 import routes
 import diagnostics
 import automation
@@ -61,7 +62,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -176,10 +177,10 @@ def execute(job,secret):
             if code=="verified":
                 state="done"
             return
-        if job["action"]=="settings":
+        if job["action"] in ("settings","binding"):
             try:
                 with agent.operation_lock():
-                    code=settings.apply(pid,secret,job["id"])
+                    code=(bindings.apply(job["id"],secret) if job["action"]=="binding" else settings.apply(pid,secret,job["id"]))
             except pairing.ERRORS:
                 code="preflight"
             result={"settings":code}
@@ -372,6 +373,19 @@ def dispatch(msg):
         raise ValueError()
     if msg.get("op")=="diagnose" and set(msg)=={"op","pair","delivery"}:
         return check_route(msg["pair"],msg["delivery"])
+    if msg.get("op")=="binding" and set(msg)=={"op","route"} and msg["route"] in bindings.KEYS:
+        try:
+            return bindings.inspect(msg["route"])[0]
+        except pairing.ERRORS:
+            return {"error":"Проверьте, что оба приложения запущены из соседних каталогов Bazaltix через Docker Compose."}
+    if msg.get("op")=="rekey" and set(msg)=={"op","route","change","org","revision"}:
+        if (msg["route"] not in bindings.KEYS or msg["change"] not in ("enable","disable","rotate")
+                or not re.fullmatch("[a-f0-9]{64}",msg["revision"])
+                or not re.fullmatch("(?:[a-f0-9-]{36})?",msg["org"])):
+            raise ValueError()
+        src,dst=msg["route"].split(":")
+        with LOCK:
+            return launch(src,"binding",dst,secret=msg,subject=msg["change"])
     if msg.get("op")=="settings" and set(msg)=={"op","product"}:
         try:
             return settings.read(msg["product"])[0]
@@ -416,7 +430,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.25.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.26.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

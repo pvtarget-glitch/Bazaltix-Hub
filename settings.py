@@ -125,7 +125,7 @@ def apply(pid,request,job_id):
     services=[]
     if pid!="crm" or set(changes)-{port}:
         services.append(service(folder,"api" if pid=="crm" else pid))
-    if pid=="crm" and move:
+    if pid=="crm":
         services.append(service(folder,"web"))
     path=folder/".env"
     before={path:raw}
