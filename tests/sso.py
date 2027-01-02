@@ -100,7 +100,7 @@ with ExitStack() as stack:
     assert client.get(url+'/api/users',headers=member).status_code==403
     assert client.post(url+'/api/sso/crm',headers=member).status_code==403
     feed=client.get(url+'/api/inbox',headers=member).raise_for_status().json()
-    assert not feed['unavailable'] and len(feed['sources'])==5,feed
+    assert not feed['unavailable'] and len(feed['sources'])==8,feed
     assert len(feed['events'])==1 and 'Sensitive' not in str(feed) and not feed['events'][0]['seen']
     assert client.post(url+'/api/inbox/read',headers=member,json={'ids':['h:1']}).status_code==400
     page.wait_for_selector('#badge')
@@ -129,14 +129,25 @@ with ExitStack() as stack:
         json=dict(title='Example',description='',fields=[dict(id='n',kind='name',label='Name',required=True)])).raise_for_status()
     public=forms+'/api/public/'+form.json()['id']
     client.post(public,json=dict(version=client.get(public).json()['version'],answers={'n':'Sensitive'})).raise_for_status()
+    with closing(sqlite3.connect(paths_tmp['analytics']/'data/analytics.sqlite')) as db,db:
+        site='a'*24
+        db.execute("INSERT INTO sites VALUES(?,?,90,'sent')",(site,'https://example.invalid'))
+        db.execute("INSERT INTO visits(site,day,sid) VALUES(?,date('now','-1 day'),'test')",(site,))
+        db.execute("INSERT INTO hits(visit,path,event) VALUES(last_insert_rowid(),'/','sent')")
+    with closing(sqlite3.connect(paths_tmp['portal']/'data/portal.sqlite')) as db,db:
+        db.execute("INSERT INTO items(client,author,kind,title,body,created) VALUES(1,0,'message','Example','Sensitive',unixepoch())")
+    with closing(sqlite3.connect(paths_tmp['docs']/'data/docs.sqlite')) as db,db:
+        db.execute("INSERT INTO template_activity(template,at) VALUES(1,unixepoch())")
+    expanded=client.get(url+'/api/inbox',headers=member).json()
+    assert len(expanded['events'])==8 and 'Sensitive' not in str(expanded),expanded
     page.keyboard.press("Escape")
     page.click('#bell')
-    page.locator('.personal article').nth(4).wait_for()
+    page.locator('.personal article').nth(7).wait_for()
     if os.getenv('INBOX_SCREENSHOT'):
-        page.set_viewport_size({"width":1280,"height":960})
+        page.set_viewport_size({"width":1280,"height":1150})
         page.locator("#close").blur()
         page.locator('#detail').screenshot(path=os.environ['INBOX_SCREENSHOT'])
-    for source,selector in [('monitor','dialog[open]'),('flow','.run:focus'),('notify','#job-1:focus'),('forms','.reply:focus')]:
+    for source,selector in [('monitor','dialog[open]'),('flow','.run:focus'),('notify','#job-1:focus'),('forms','.reply:focus'),('docs','#editor:not([hidden])'),('analytics','#report:not([hidden])'),('portal','#activity-1')]:
         page.locator('.personal select').first.select_option(source)
         with page.expect_popup() as popup:
             page.locator('.personal article button').last.click()

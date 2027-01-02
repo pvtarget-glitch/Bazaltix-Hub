@@ -3,11 +3,17 @@ const refreshInbox=(()=>{
   const bell=document.getElementById('bell'),badge=document.getElementById('badge')
   const labels={ticket:'Сообщение клиента',urgent:'Срочное обращение',reply:'Новый ответ на форму',
     down:'Сервис недоступен',up:'Сервис восстановлен',tls:'Истекает сертификат',
+    news:'Объявление',message:'Новое сообщение',file:'Получен файл',
+    document:'Выпущен документ',template:'Сохранён шаблон',order:'Новый заказ',
+    assignment:'Смена исполнителя',booking:'Новая запись клиента',request:'Заявка с сайта',
+    integrity:'Нарушена целостность файлов',lock:'Блокировка панели',unlock:'Панель разблокирована',
+    permissions:'Изменение прав',modules:'Изменение модулей сайта',
+    goal:'За вчера достигнута цель',drop:'Посещаемость упала вдвое или сильнее',surge:'Посещаемость выросла вдвое или сильнее',
     done:'Сценарий выполнен',failed:'Ошибка запуска',invalid:'Ошибка настройки',
     disk_low:'Мало места для копий',disk_ok:'Снова достаточно места',offline:'Нет ответа',
     recovered:'Связь восстановлена',update:'Доступно обновление',missed:'Копия пропущена',
     error:'Ошибка операции',interrupted:'Операция прервана'}
-  const fragments={desk:'ticket',monitor:'monitor',forms:'reply',flow:'run',notify:'job'}
+  const fragments={desk:'ticket',monitor:'monitor',forms:'reply',flow:'run',notify:'job',portal:'activity',analytics:'site',crm:'order',cms:'cms'}
   const levels=['Обычные','Важные','Критические']
   let state,last=0,serial=0,view,failed=false
   const allowed=e=>e.level>=state.minimum&&!state.muted.includes(e.pid)
@@ -54,7 +60,7 @@ const refreshInbox=(()=>{
     }catch(e){notice(e.message)}
   }
   function open(e){
-    if(e.obj)launchApp(e.pid,'#'+fragments[e.pid]+'='+e.obj)
+    if(e.obj)launchApp(e.pid,'#'+(e.pid==='docs'?e.kind:fragments[e.pid])+'='+e.obj)
     else if(data)e.pid==='hub'?openStorage():details(find(e.pid))
     mark([e])
   }
@@ -87,7 +93,7 @@ const refreshInbox=(()=>{
         const row=el('article','','row bz-card'+(e.seen?'':' unread'))
         const text=e.obj&&e.pid==='notify'?'Ошибка доставки':labels[e.kind]||'Событие'
         const title=el('div','','event-title')
-        title.append(el('strong',text+(e.obj&&e.pid!=='forms'?' №'+e.obj:'')),el('small',name(e.pid)+' · '+stamp(e.at)))
+        title.append(el('strong',text+(e.obj&&/^\d+$/.test(e.obj)?' №'+e.obj:'')),el('small',name(e.pid)+' · '+stamp(e.at)))
         row.append(icon(e.pid),title,el('span',levels[e.level],'pill '+['','partial','warning'][e.level]))
         if(!e.seen)row.append(button('Прочитано',()=>mark([e])))
         row.append(button('Открыть',()=>open(e)))

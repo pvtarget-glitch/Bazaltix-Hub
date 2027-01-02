@@ -22,6 +22,11 @@ LEVELS = {
     "monitor": {"down": 2, "up": 0, "tls": 1},
     "flow": {"failed": 2, "invalid": 1, "done": 0},
     "notify": {"failed": 2},
+    "portal": {"file":0,"message":1,"news":0},
+    "docs": {"document":0,"template":0},
+    "analytics": {"goal":0,"drop":1,"surge":1},
+    "crm": {"order":0,"assignment":1,"booking":1},
+    "cms": {"request":1,"integrity":2,"lock":2,"unlock":1,"permissions":1,"modules":0},
 }
 TECH = {"offline": 2, "disk_low": 2, "error": 2, "interrupted": 2, "missed": 1, "update": 1}
 
@@ -42,6 +47,12 @@ def normalize(pid, account, item, now):
         return
     kind, at, obj, seq = (item.get(k) for k in ("kind","at","obj","id"))
     pattern = r"[a-f0-9]{32}\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}" if pid=="forms" else r"[1-9][0-9]{0,17}"
+    pattern = {
+        "crm":r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+        "cms":r"[a-f0-9]{16}" if kind=="request" else "audit",
+        "portal":r"[1-9][0-9]{0,17}\.[1-9][0-9]{0,17}",
+        "analytics":r"[a-f0-9]{24}",
+    }.get(pid,pattern)
     if (type(at)!=int or not now-30*86400 <= at <= now+60 or type(seq)!=int or
             not isinstance(kind,str) or kind not in LEVELS[pid] or
             not isinstance(obj,str) or not re.fullmatch(pattern,obj)):
@@ -55,10 +66,11 @@ async def collect(client, pid, user, url):
     now = int(time.time())
     claims = dict(iss=accounts.origin(),aud="bazaltix:inbox:"+pid,sub=user["id"],
                   account=account,iat=now,exp=now+30,jti=secrets.token_hex(24))
+    route = {"cms":"/admin?hub=inbox","crm":"/api/auth/hub/inbox"}.get(pid,"/api/hub/inbox")
     ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
     try:
-        async with client.stream("GET",url+"/api/hub/inbox",headers={
-                "Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
+        async with client.stream("GET",url+route,headers={
+                "Origin":accounts.origin(),"Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
             if response.status_code!=200:
                 return None
             raw=bytearray()
@@ -74,7 +86,7 @@ async def collect(client, pid, user, url):
 
 
 class Receipts(BaseModel):
-    ids: list[str] = Field(max_length=250)
+    ids: list[str] = Field(max_length=400)
 
 
 class Preferences(BaseModel):
