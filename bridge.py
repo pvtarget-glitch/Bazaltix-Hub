@@ -25,6 +25,7 @@ import bindings
 import self_update
 import fleet
 import recovery
+import cutover
 import transfer
 import zipfile
 import routes
@@ -68,7 +69,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(transfer="Перенос приложений",recovery="Восстановление набора",fleet="Управление приложениями",hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(cutover="Переключение данных",transfer="Перенос приложений",recovery="Восстановление набора",fleet="Управление приложениями",hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -208,13 +209,15 @@ def execute(job,secret):
             if code=="verified":
                 state="done"
             return
-        if job["action"] in ("wizard","fleet","recovery"):
+        if job["action"] in ("wizard","fleet","recovery","cutover"):
             def progress(rows):
                 with LOCK:
                     job["result"]={"steps":[row.copy() for row in rows]}
                     STORE.finish(job)
             try:
-                if job["action"]=="recovery":
+                if job["action"]=="cutover":
+                    ok=cutover.run(secret["rows"],progress,check_route,secret["links"])
+                elif job["action"]=="recovery":
                     ok=recovery.run(secret,job["subject"],progress)
                 elif job["action"]=="fleet":
                     ok=fleet.run(secret,job["id"],progress)
@@ -397,6 +400,22 @@ def dispatch(msg):
             transfer.check_links(msg["items"],msg["links"])
         with LOCK:
             return launch("hub","transfer",secret=msg,subject="import" if msg["key"] else "export")
+    if msg.get("op")=="cutover" and set(msg)=={"op","confirmation","products","links","ack"}:
+        with LOCK:
+            try:
+                if msg["ack"]!="REPLACE" or not isinstance(msg["links"],list):
+                    raise ValueError()
+                rows=cutover.prepare(msg["confirmation"],msg["products"],JOBS)
+                names={row["name"] for row in rows}
+                links=set(msg["links"])
+                for job in JOBS:
+                    if job["action"]=="transfer" and job["subject"]=="import" and job["state"]=="done":
+                        result=job["result"]
+                        if names.intersection(c["name"] for c in result["copies"].values()):
+                            links.update(result["links"])
+                return launch(rows[0]["product"],"cutover",secret=dict(rows=rows,links=links))
+            except pairing.ERRORS:
+                return {"error":"Проверьте выбранные копии заново и подтвердите замену."}
     if msg.get("op")=="recovery" and set(msg)=={"op","items","confirmation"}:
         with LOCK:
             try:
@@ -511,7 +530,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.30.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.31.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})

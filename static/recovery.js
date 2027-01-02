@@ -90,10 +90,55 @@ function recoveryProgress(row,job){
     if(s.project)box.append(el('p','Отдельная база запущена. Из каталога CRM можно остановить её с сохранением томов.'),command('docker compose -p '+s.project+' -f compose.yaml down'))
   }
   if(verify&&job.state==='done'&&job.id===agent.jobs[0]?.id){
-    if(Date.now()/1000-job.finished<=1800)box.append(el('small','Проверено. Подтверждение доступно 30 минут до следующей операции.'),button('2. Перейти к восстановлению',()=>confirmRecovery(job),'primary'))
+    if(Date.now()/1000-job.finished<=1800){
+      box.append(el('small','Проверено. Подтверждение доступно 30 минут до следующей операции.'),button('2. Перейти к восстановлению',()=>confirmRecovery(job),'primary'))
+      if(job.result.steps.every(s=>agent.projects[s.product]==='local'))box.append(button('Заменить рабочие данные…',()=>confirmCutover(job)))
+      else box.append(el('small','Для замены рабочих данных сначала установите все выбранные приложения.'))
+    }
     else box.append(el('p','Время подтверждения истекло. Повторите проверку.'))
   }
   if(!verify&&job.state==='done')box.append(el('p','Данные восстановлены отдельно. Рабочие приложения не изменены.'))
   if(page!=='recovery'&&job.state!=='running')box.append(button('К выбору копий',()=>{page='recovery';render()}))
+  row.append(box)
+}
+function confirmCutover(job){
+  const box=el('div','','recovery'),steps=job.result.steps
+  box.append(el('strong','Вы заменяете рабочие данные на этом сервере.'))
+  for(const s of steps)box.append(el('code',name(s.product)+' ← '+s.name))
+  box.append(el('p','Остановите приём запросов и фоновые отправки на время переноса. Копии могут содержать активные интеграции и очереди. Настройки .env этого сервера сохранятся.'),
+    el('p','После пробного запуска агент по очереди остановит приложения, защитит текущие копии и заменит данные. При сбое он попробует вернуть данные текущего продукта. Уже переключённые приложения сохранят изменения.'))
+  const label=el('label','Для подтверждения введите ЗАМЕНИТЬ'),input=el('input')
+  input.autocomplete='off';label.append(input)
+  const error=el('p','','problem')
+  const go=button('Начать замену',async()=>{
+    go.disabled=input.disabled=true
+    try{
+      const {job:work}=await api('agent/cutover','POST',{confirmation:job.id,products:steps.map(s=>s.product),ack:'REPLACE'})
+      recoverySet.clear();agent.jobs.unshift(work);$('detail').close();page='operations';render();await load()
+    }catch(e){error.textContent=e.message;input.disabled=go.disabled=false}
+  })
+  go.disabled=true
+  input.oninput=()=>go.disabled=input.value!=='ЗАМЕНИТЬ'
+  box.append(label,go,error);modal('Замена рабочих данных',box)
+}
+function cutoverProgress(row,job){
+  const box=el('div','','plan-progress recovery')
+  const phases={trial:'Проверка совместимости',ready:'Совместимо',check:'Повторная проверка',backup:'Резервная копия',switch:'Замена данных',health:'Проверка запуска',online:'Запущено'}
+  for(const s of job.result?.steps||[]){
+    const status=job.state==='interrupted'&&s.state!=='done'?'Прервано':s.state==='skipped'?'Пропущено':s.state==='error'?'Ошибка · '+phases[s.phase]:phases[s.phase]||'В очереди'
+    box.append(el('strong',name(s.product)+' · '+status),el('code',s.name))
+    if(s.state==='error'&&s.phase==='trial')box.append(el('p','Проверьте запуск контейнеров, совместимость версии и свободное место. Замена не началась.','problem'))
+    if(s.version)box.append(el('small','Целевая версия '+s.version+' · Изменений при проверке '+s.changes))
+    if(s.backup)box.append(el('code','Копия перед заменой · '+s.backup))
+    if(s.previous)box.append(el('code','Прежняя база · '+s.previous))
+    if(s.redis)box.append(el('small','Прежняя очередь Redis · БД '+s.redis))
+    if(s.rollback==='done')box.append(el('p','Прежние данные возвращены, запуск проверен.'))
+    if(s.rollback==='failed'||s.cleanup||job.state==='interrupted'&&s.state==='running')box.append(el('p','Проверьте контейнеры и данные вручную перед повтором. Операция '+(s.token||job.id),'problem'))
+    for(const [route,code] of Object.entries(s.checks||{})){
+      const message={configured:'Правила Notify активны',authorized:'Доступ подтверждён',api:'API доступен',missing:'Проверьте настройки',manual:'Требуется ручная проверка'}[code]||diagnosis[code]||'Проверить · '+code
+      box.append(el('small',routeName(route)+' · '+message))
+    }
+  }
+  if(job.state!=='running')box.append(button('Проверить интеграции',()=>{page='links';load(true)}),button('К копиям',()=>openStorage(job.product)))
   row.append(box)
 }

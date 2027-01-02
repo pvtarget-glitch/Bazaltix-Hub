@@ -68,18 +68,22 @@ def run(folder, revision, pid, path, dbs, tables):
         src.seek(0)
         docker("build","-q","-t",image,*target,"-",stdin=src,timeout=1200)
     try:
-        if pid=="crm":
-            result = postgres(image,path)
-        else:
-            db = path/"payload"/"data"/dbs[pid]
-            with db.open("rb") as stream, container() as cmd:
-                result = docker(*cmd,"-i","--network=none","--cap-drop=ALL",image,
-                                "python","-c",(HERE/"probe_sqlite.py").read_text(),
-                                dbs[pid],tables[pid],pid,stdin=stream,timeout=180)
-        data = json.loads(result)
-        if (not isinstance(data,dict) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?",
-                str(data.get("version",""))) or type(data.get("changes")) is not int or data["changes"]<0):
-            raise ValueError("Неверный результат проверки")
-        return dict(commit=revision[:10],version=data["version"],changes=data["changes"])
+        return probe(image,revision,pid,path,dbs,tables)
     finally:
         docker("image","rm",image)
+
+
+def probe(image,revision,pid,path,dbs,tables):
+    if pid=="crm":
+        result = postgres(image,path)
+    else:
+        db = path/"payload"/"data"/dbs[pid]
+        with db.open("rb") as stream, container() as cmd:
+            result = docker(*cmd,"-i","--network=none","--cap-drop=ALL",image,
+                            "python","-c",(HERE/"probe_sqlite.py").read_text(),
+                            dbs[pid],tables[pid],pid,stdin=stream,timeout=180)
+    data = json.loads(result)
+    if (not isinstance(data,dict) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?",
+            str(data.get("version",""))) or type(data.get("changes")) is not int or data["changes"]<0):
+        raise ValueError("Неверный результат проверки")
+    return dict(commit=revision[:10],version=data["version"],changes=data["changes"])

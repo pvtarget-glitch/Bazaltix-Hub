@@ -164,7 +164,7 @@ def archive(pid,action,subject,expected=None):
     return result
 
 
-def backup(pid,folder):
+def backup(pid,folder,stopped=None,version=None):
     store=storage()
     store.require_space()
     BACKUPS.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -178,9 +178,17 @@ def backup(pid,folder):
         path=BACKUPS/(pid+time.strftime("-%Y%m%d-%H%M%S-")+secrets.token_hex(4))
         payload=path/"payload"
         data=payload/"data"
-        cid=call(folder,"docker","compose","ps","-q",pid)
+        cid=stopped or call(folder,"docker","compose","ps","-q",pid)
         if not re.fullmatch("[a-f0-9]{12,64}",cid):
             raise ValueError("Ожидается один работающий контейнер "+pid)
+        if not stopped:
+            try:
+                script="import ast;print(next(ast.literal_eval(n.value) for n in ast.parse(open('main.py').read()).body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id',None)=='VERSION'))"
+                candidate=call(folder,"docker","exec",cid,"python","-c",script)
+                compatibility.version(candidate)
+                version=candidate
+            except (ValueError,OSError,subprocess.SubprocessError):
+                pass
         if not (folder/".env").is_file():
             raise ValueError("Не найден .env")
         data.mkdir(parents=True)
@@ -188,11 +196,15 @@ def backup(pid,folder):
             if (folder/name).is_file():
                 shutil.copyfile(folder/name,payload/name)
         try:
-            call(folder,"docker","stop",cid)
+            if not stopped:
+                call(folder,"docker","stop",cid)
             call(folder,"docker","cp",cid+":/app/data/.",str(data))
         finally:
-            call(folder,"docker","start",cid)
+            if not stopped:
+                call(folder,"docker","start",cid)
         manifest=dict(product=pid,commit=call(folder,"git","rev-parse","HEAD"),files=inventory(payload))
+        if version:
+            manifest["version"]=version
         (path/"manifest.json").write_text(json.dumps(manifest))
         verify(pid,path)
     store.register(pid,path.name,created=True)

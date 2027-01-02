@@ -89,7 +89,7 @@ async function showStorage(){
   const productsHere=Object.keys(agent.projects)
   if(!storageProduct)storageProduct=productsHere.find(id=>data.reports[id]?.backup)||productsHere.find(id=>agent.projects[id]==='local')||'crm'
   const product=storageProduct
-  $('info').textContent='Локальные копии в ~/bazaltix-backups. Восстановление всегда создаёт отдельную копию.'
+  $('info').textContent='Локальные копии в ~/bazaltix-backups. Здесь восстановление создаёт отдельную копию. Для замены данных откройте «Восстановление».'
   cards.replaceChildren(el('p','Проверяем содержимое хранилища…'))
   let snapshot
   try{snapshot=await api('agent/backups/'+product+'?offset='+storageOffset)}
@@ -138,7 +138,7 @@ async function showStorage(){
           if(page==='backups')await showStorage()
         }finally{e.target.disabled=false}
       }),button('Проверить',()=>archiveDialog(product,copy,false)),button('Восстановить',()=>archiveDialog(product,copy,true)))
-      if(agent.version==='0.30.0')actions.append(button('Пробный запуск',()=>trialDialog(product,copy)),button('В набор',()=>selectRecovery(product,copy)))
+      if(agent.version==='0.31.0')actions.append(button('Пробный запуск',()=>trialDialog(product,copy)),button('В набор',()=>selectRecovery(product,copy)))
     }
     const meta=el('div');meta.append(title,el('code',copy.name))
     row.append(meta,actions);cards.append(row)

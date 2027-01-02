@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("transfer.py","recovery.py","fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("cutover.py","volume_switch.py","transfer.py","recovery.py","fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -449,6 +449,61 @@ def initialize():
     a.get_by_text("Открыть в восстановлении",exact=True).click()
     panel.get_by_text("Выбор копий · 1",exact=False).wait_for()
     assert phrase not in a.content() and secret not in a.content()
+    # Test the real volume helper on a disposable directory, including failed startup.
+    live=root/"live"
+    live.mkdir()
+    (live/"previous").write_text("original")
+    (forms/"compose.yaml").touch()
+    git(forms,"add","compose.yaml")
+    git(forms,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","compose")
+    executable(docker,r'''
+case "$1" in
+ ps) printf '%064d\n' 1 ;;
+ inspect) case "$*" in
+   *working_dir*) printf '%064d|bazaltix-forms|%s/Bazaltix-Forms|forms|running|healthy\n' 1 "$HOME" ;;
+   *Mounts*) echo '[{"Destination":"/app/data","RW":true,"Name":"bazaltix-forms_responses","Type":"volume"}]' ;;
+   *Image*) printf 'sha256:%064d\n' 1 ;;
+   *Labels*) printf '[{"com.docker.compose.project.working_dir":"%s","com.docker.compose.project.config_files":"%s/compose.yaml","com.docker.compose.project":"bazaltix-forms","com.docker.compose.service":"forms"},[],"healthy"]\n' "$HOME/Bazaltix-Forms" "$HOME/Bazaltix-Forms" ;;
+   *Health*) if [ -e "$HOME/stopped" ]; then echo 'exited|none'; else echo 'running|healthy'; fi ;;
+   *) if [ -e "$HOME/stopped" ]; then echo exited; else echo running; fi ;;
+ esac ;;
+ run) if [ "$2" = "--cidfile" ]; then
+        printf '%064d' 1 > "$3"
+        cat >/dev/null
+        echo '{"version":"0.4.0","changes":0}'
+      else
+        python3 -c 'import sys;from pathlib import Path;sys.path.insert(0,str(Path.home()/"hub"));import volume_switch;volume_switch.switch(Path.home()/"live",*sys.argv[-3:],sys.stdin.buffer)' "$@"
+      fi ;;
+ compose) if [ -e "$HOME/bad" ] && [ -f "$HOME/live/media.bin" ]; then exit 3; fi
+          echo 0.4.0 ;;
+ stop) touch "$HOME/stopped" ;;
+ start) rm -f "$HOME/stopped" ;;
+ cp) python3 -c 'import sqlite3,sys;sqlite3.connect(sys.argv[1]+"/forms.db").execute("CREATE TABLE forms(id)")' "$3" ;;
+ rm) : ;;
+ *) exit 99 ;;
+esac
+''')
+    for bad in [True,False]:
+        if bad:
+            (root/"bad").touch()
+        else:
+            (root/"bad").unlink()
+            tab("Восстановление")
+            panel.locator(".row").filter(has_text="Forms").get_by_text("Выбрать",exact=True).click()
+            a.locator("#body button").filter(has_text="forms-").nth(1).click()
+        panel.get_by_text("Проверить набор",exact=True).click()
+        current=a.locator("#cards .listrow").first
+        current.get_by_text("Заменить рабочие данные…",exact=True).click()
+        assert a.locator("#body button").is_disabled()
+        a.fill("#body input","ЗАМЕНИТЬ")
+        a.locator("#body button").click()
+        if bad:
+            current.get_by_text("Прежние данные возвращены",exact=False).wait_for()
+            assert (live/"previous").read_text()=="original"
+        else:
+            current.get_by_text("Forms · Запущено",exact=True).wait_for()
+            assert (live/"media.bin").stat().st_size==420000 and not (live/"previous").exists()
+        assert not list(live.glob(".hub-switch-*"))
     # Exercise the owner UI and real agent with temporary Compose metadata.
     monitor=root/"Bazaltix-Monitor"
     git(root,"clone","-q",str(fixture),str(monitor))

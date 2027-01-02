@@ -55,6 +55,12 @@ class Access(unittest.TestCase):
         self.assertEqual(c.post(export,headers={**owner,"Origin":"null"},json=request).status_code,403)
         self.assertEqual(c.post(export,headers=owner,json=dict(request,links=["forms:crm"])).status_code,400)
         self.assertEqual(c.post(export+"/chunk",headers=member,json=dict(key="",offset=0,data="YQ==")).status_code,403)
+        switch="/api/agent/cutover"
+        action=dict(confirmation=1,products=["forms"],ack="REPLACE")
+        self.assertEqual(c.post(switch,headers=member,json=action).status_code,403)
+        self.assertEqual(c.post(switch,headers={**owner,"Origin":"null"},json=action).status_code,403)
+        self.assertEqual(c.post(switch,headers=owner,json=dict(action,ack="")).status_code,422)
+        self.assertEqual(c.post(switch,headers=owner,json=dict(action,products=["cms"])).status_code,400)
         recovery="/api/agent/recovery"
         confirm=dict(items={},confirmation=1)
         self.assertEqual(c.post(recovery,headers=member,json=confirm).status_code,403)

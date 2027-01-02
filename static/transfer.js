@@ -125,7 +125,7 @@ function transferProgress(row,job){
   const copies=result.copies,links=result.links.filter(p=>data.pairs.includes(p))
   for(const [id,c] of Object.entries(copies))box.append(el('code',name(id)+' · '+c.source+' → '+c.name))
   box.append(el('p','Связи · '+(links.map(routeName).join(', ')||'не выбраны')),
-    el('p','Мастер настроит установку и связи. Данные восстанавливаются отдельно, без переключения рабочих баз.'),
+    el('p','Мастер настроит установку и связи. После проверки выберите отдельное восстановление или замену рабочих данных.'),
     button('Установка и связи',()=>openWizard({copies,links})),
     button('Открыть в восстановлении',()=>{
       recoverySet.clear()

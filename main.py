@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.30.0"
+VERSION = "0.31.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -233,7 +233,7 @@ async def refresh():
         maintenance={j["product"] for j in agent["jobs"] if j["state"]=="running"
                      and j["action"] in ("backup","update","connect")}
         for job in agent["jobs"]:
-            if job["action"]=="fleet" and job["state"]=="running" and job.get("subject")!="check":
+            if job["action"] in ("fleet","cutover") and job["state"]=="running" and job.get("subject")!="check":
                 maintenance.update(s["product"] for s in job.get("result",{}).get("steps",[]) if s["state"]=="running")
         now = int(time.time())
         with closing(sqlite3.connect(DB)) as db, db:
@@ -747,6 +747,25 @@ async def transfer_plan(data:TransferPlan,request:Request,key=Depends(admin)):
         raise HTTPException(400,"Проверьте набор и связи.")
     await require_pairing_agent()
     return await agent_request("transfer",**data.model_dump())
+
+
+class CutoverPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    confirmation:int=Field(gt=0)
+    products:list[str]=Field(min_length=1,max_length=9)
+    ack:str=Field(pattern="^REPLACE$")
+
+
+@app.post("/api/agent/cutover")
+async def cutover_plan(data:CutoverPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if any(p not in PORTS or p=="cms" for p in data.products):
+        raise HTTPException(400,"Проверьте список приложений.")
+    await require_pairing_agent()
+    with closing(sqlite3.connect(DB)) as db:
+        links=[p for p, in db.execute("SELECT pair FROM links") if p in PAIRS]
+    return await agent_request("cutover",links=links,**data.model_dump())
 
 
 class RecoveryPlan(BaseModel):
