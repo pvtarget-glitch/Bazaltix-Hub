@@ -2,7 +2,7 @@
 let profile, directoryRequest=0
 const identities={crm:'Электронная почта сотрудника',desk:'Логин сотрудника',portal:'Логин клиента строчными буквами или admin',cms:'Логин сотрудника или owner'}
 const fullAccess=(id,account)=>!identities[id]||account==='admin'&&['desk','portal'].includes(id)||id==='cms'&&account==='owner'
-async function launchApp(id){
+async function launchApp(id,fragment=""){
   // Open synchronously so popup blockers do not interrupt the authenticated POST.
   const tab=window.open('about:blank','_blank')
   if(!tab){notice('Разрешите открывать вкладки для Hub');return}
@@ -10,7 +10,7 @@ async function launchApp(id){
   try{
     const reply=await api('sso/'+id,'POST')
     const form=tab.document.createElement('form'),input=tab.document.createElement('input')
-    form.method='post';form.action=reply.url
+    form.method='post';form.action=reply.url+fragment
     input.type='hidden';input.name='ticket';input.value=reply.ticket
     form.append(input);tab.document.body.append(form)
     form.submit();form.remove()

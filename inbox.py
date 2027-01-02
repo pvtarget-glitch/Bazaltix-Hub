@@ -1,0 +1,144 @@
+"""Personal, live inbox. Persist preferences and opaque receipts only."""
+import asyncio
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+
+import httpx
+import jwt
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+import accounts
+
+LEVELS = {
+    "desk": {"ticket": 0, "urgent": 1},
+    "forms": {"reply": 0},
+    "monitor": {"down": 2, "up": 0, "tls": 1},
+    "flow": {"failed": 2, "invalid": 1, "done": 0},
+    "notify": {"failed": 2},
+}
+TECH = {"offline": 2, "disk_low": 2, "error": 2, "interrupted": 2, "missed": 1, "update": 1}
+
+
+def initialize(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS receipts(uid TEXT, event TEXT, at INTEGER, PRIMARY KEY(uid,event));
+    CREATE TABLE IF NOT EXISTS preferences(uid TEXT PRIMARY KEY, muted TEXT, minimum INTEGER);
+    CREATE TRIGGER IF NOT EXISTS remove_preferences AFTER DELETE ON members BEGIN
+        DELETE FROM receipts WHERE uid=OLD.id;
+        DELETE FROM preferences WHERE uid=OLD.id;
+    END;
+    """)
+
+
+def normalize(pid, account, item, now):
+    if not isinstance(item, dict):
+        return
+    kind, at, obj, seq = (item.get(k) for k in ("kind","at","obj","id"))
+    pattern = r"[a-f0-9]{32}\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}" if pid=="forms" else r"[1-9][0-9]{0,17}"
+    if (type(at)!=int or not now-30*86400 <= at <= now+60 or type(seq)!=int or
+            not isinstance(kind,str) or kind not in LEVELS[pid] or
+            not isinstance(obj,str) or not re.fullmatch(pattern,obj)):
+        return
+    key = hashlib.sha256(json.dumps([pid,account,seq,at,obj,kind]).encode()).hexdigest()
+    return dict(id=key,pid=pid,kind=kind,obj=obj,at=at,level=LEVELS[pid][kind])
+
+
+async def collect(client, pid, user, url):
+    account = user["grants"][pid]
+    now = int(time.time())
+    claims = dict(iss=accounts.origin(),aud="bazaltix:inbox:"+pid,sub=user["id"],
+                  account=account,iat=now,exp=now+30,jti=secrets.token_hex(24))
+    ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
+    try:
+        async with client.stream("GET",url+"/api/hub/inbox",headers={
+                "Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
+            if response.status_code!=200:
+                return None
+            raw=bytearray()
+            async for chunk in response.aiter_bytes():
+                raw.extend(chunk)
+                if len(raw)>32768:
+                    return None
+        rows=json.loads(raw)["events"]
+        if isinstance(rows,list) and len(rows)<=30:
+            return [event for row in rows if (event:=normalize(pid,account,row,now))]
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,RecursionError):
+        return None
+
+
+class Receipts(BaseModel):
+    ids: list[str] = Field(max_length=250)
+
+
+class Preferences(BaseModel):
+    muted: list[str] = Field(max_length=16)
+    minimum: int = Field(ge=0,le=2)
+
+
+def install(app, principal, path, target, products):
+    def writable(request:Request):
+        if request.headers.get("origin")!=accounts.origin():
+            raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+
+    @app.get("/api/inbox")
+    async def feed(request:Request,user=Depends(principal)):
+        uid=user["id"]
+        sources=[p for p in LEVELS if p in user["grants"] and accounts.key(p) and target(p)]
+        async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
+            results=await asyncio.gather(*(asyncio.wait_for(collect(client,p,user,target(p)),3)
+                                           for p in sources),return_exceptions=True)
+        if await principal(request)!=user:
+            raise HTTPException(409,"Права изменились")
+        events=[]
+        unavailable=[]
+        for pid,rows in zip(sources,results):
+            if isinstance(rows,list):
+                events.extend(rows)
+            else:
+                unavailable.append(pid)
+        with closing(sqlite3.connect(path())) as db:
+            prefs=db.execute("SELECT muted,minimum FROM preferences WHERE uid=?",(uid,)).fetchone()
+            seen={r[0] for r in db.execute("SELECT event FROM receipts WHERE uid=?",(uid,))}
+            for event in events:
+                event["seen"]=event["id"] in seen
+            if uid=="admin":
+                for i,at,pid,kind,read in db.execute("SELECT id,at,product,kind,seen FROM alerts ORDER BY id DESC LIMIT 100"):
+                    events.append(dict(id=f"h:{i}",pid=pid,kind=kind,at=at,seen=bool(read),level=TECH.get(kind,0)))
+        events.sort(key=lambda e:e["at"],reverse=True)
+        return JSONResponse(dict(events=events,sources=sources,unavailable=unavailable,
+            muted=json.loads(prefs[0]) if prefs else [],minimum=prefs[1] if prefs else 0),
+            headers={"Cache-Control":"no-store"})
+
+    @app.post("/api/inbox/read",dependencies=[Depends(writable)])
+    def read(body:Receipts,user=Depends(principal)):
+        now=int(time.time())
+        uid=user["id"]
+        with closing(sqlite3.connect(path())) as db,db:
+            db.execute("DELETE FROM receipts WHERE at<?",(now-31*86400,))
+            accounts.identity(db,uid,user["revision"])
+            for i in set(body.ids):
+                if uid=="admin" and re.fullmatch("h:[0-9]{1,18}",i):
+                    db.execute("UPDATE alerts SET seen=1 WHERE id=?",(int(i[2:]),))
+                elif re.fullmatch("[a-f0-9]{64}",i):
+                    db.execute("INSERT OR IGNORE INTO receipts VALUES(?,?,?)",(uid,i,now))
+                else:
+                    raise HTTPException(400,"Некорректное событие")
+        return {}
+
+    @app.post("/api/inbox/preferences",dependencies=[Depends(writable)])
+    def save(body:Preferences,user=Depends(principal)):
+        if not set(body.muted)<=set(products):
+            raise HTTPException(400,"Неизвестный продукт")
+        with closing(sqlite3.connect(path())) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            accounts.identity(db,user["id"],user["revision"])
+            db.execute("INSERT OR REPLACE INTO preferences VALUES(?,?,?)",
+                       (user["id"],json.dumps(sorted(set(body.muted))),body.minimum))
+        return {}

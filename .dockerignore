@@ -6,3 +6,4 @@
 !assets/
 !assets/*.svg
 !accounts.py
+!inbox.py

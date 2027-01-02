@@ -221,3 +221,26 @@ header img{width:28px;height:28px}
 .delivery .row{gap:7px}
 .delivery article p{margin:0}
 @media(max-width:480px){.delivery>div:first-child{gap:4px}.delivery>div:first-child button{padding:9px 6px;font-size:13px}}
+#bell{display:inline-flex;align-items:center;gap:6px;padding:8px 11px}
+#badge{border-radius:1em;padding:2px 6px;background:#a42942;color:white;font-size:12px}
+.personal article{padding:14px;margin:9px 0}
+.personal article img{width:26px;height:26px}
+.personal .event-title{flex:1 1 170px;display:grid;gap:4px}
+.personal details,.personal p{margin:14px 0}
+.personal summary{cursor:pointer}
+.personal label{gap:6px;font-size:14px}
+.personal input[type=checkbox]{width:auto;margin:0}
+.personal .unread{border-left:3px solid var(--bz-accent)}
+dialog.bz-card:has(.personal){width:min(94%,780px)}
+.personal article{flex-direction:row;background:var(--bz-bg);gap:10px}
+.personal .event-title{gap:4px;min-width:0}
+.personal select{font:inherit;background:var(--bz-panel);color:inherit;border:1px solid var(--bz-line);padding:9px;border-radius:9px}
+.personal>div:first-child{margin-top:14px}
+.personal .unread{border-left-color:#38bdf8}
+.personal .warning{background:#e1474722;color:#ee7777}
+@media(max-width:640px){
+ .personal .event-title{flex-basis:calc(100% - 44px)}
+ .personal article button,.personal select{font-size:13px;padding:8px}
+ .personal article{gap:7px;padding:10px}
+ .personal article button:last-child{margin-left:auto}
+}

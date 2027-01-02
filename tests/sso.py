@@ -1,5 +1,7 @@
 """Run against temporary copies of Hub and eight sibling Bazaltix projects."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
+import sqlite3
+paths_tmp={}
 from pathlib import Path
 import os, secrets, shutil, socket, subprocess, sys, tempfile, time
 
@@ -17,6 +19,7 @@ def launch(stack, app, **env):
     if not source.exists():
         source = root.parent/app
     tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    paths_tmp[app]=tmp
     for p in source.glob('*.py'):
         shutil.copy(p, tmp)
     for folder in ('static', 'assets'):
@@ -73,6 +76,10 @@ with ExitStack() as stack:
     page.fill('input[name=password]',password)
     page.click('#login button')
     page.get_by_text('Пользователи',exact=True).click()
+    response=client.post(urls['desk']+'/api/v1/tickets',json=dict(name='Example',subject='Private',text='Sensitive'))
+    tid=response.raise_for_status().json()['id']
+    owner={'Authorization':'Bearer '+client.post(url+'/api/login',json={'password':password}).raise_for_status().json()['token'],'Origin':url}
+    assert not client.get(url+'/api/inbox',headers=owner).json()['sources']
     page.get_by_text('Добавить пользователя',exact=True).click()
     page.locator('dialog input').first.fill('tester')
     page.locator('dialog input[type=password]').fill(password)
@@ -92,11 +99,69 @@ with ExitStack() as stack:
     member = {'Authorization':'Bearer '+page.evaluate('sessionStorage.hub'),'Origin':url}
     assert client.get(url+'/api/users',headers=member).status_code==403
     assert client.post(url+'/api/sso/crm',headers=member).status_code==403
+    feed=client.get(url+'/api/inbox',headers=member).raise_for_status().json()
+    assert not feed['unavailable'] and len(feed['sources'])==5,feed
+    assert len(feed['events'])==1 and 'Sensitive' not in str(feed) and not feed['events'][0]['seen']
+    assert client.post(url+'/api/inbox/read',headers=member,json={'ids':['h:1']}).status_code==400
+    page.wait_for_selector('#badge')
+    page.click('#bell')
+    page.wait_for_selector('.personal article')
+    with page.expect_popup() as popup:
+        page.locator('.personal article button').last.click()
+    tab=popup.value
+    tab.wait_for_selector('#ticket')
+    assert tab.inner_text('#ticket').startswith('#'+str(tid)),tab.url
+    tab.close()
+    page.wait_for_selector('#badge',state='hidden')
+    assert client.get(url+'/api/inbox',headers=member).json()['events'][0]['seen']
+    # All fixtures use disposable databases. No external delivery or probes.
+    with closing(sqlite3.connect(paths_tmp['monitor']/'data/monitor.sqlite')) as db,db:
+        db.execute("""INSERT INTO monitors(name,kind,target,interval,threshold,public,due,pause)
+                   VALUES('Example','http','http://127.0.0.1',60,2,0,unixepoch()+3600,unixepoch()+3600)""")
+        db.execute("INSERT INTO events(service,at,kind,detail) VALUES(1,unixepoch()-120,'tls','Sensitive')")
+    with closing(sqlite3.connect(paths_tmp['flow']/'data/flow.sqlite')) as db,db:
+        db.execute("INSERT INTO runs(rule,created,action,state) VALUES(1,unixepoch()-180,'notify','done')")
+    with closing(sqlite3.connect(paths_tmp['notify']/'data/notify.sqlite')) as db,db:
+        db.execute("INSERT INTO jobs(event,state,created) VALUES('example','failed',unixepoch()-300)")
+    forms=urls['forms']
+    auth=client.post(forms+'/api/login',json={'password':password}).raise_for_status().json()
+    form=client.post(forms+'/api/forms?action=publish',headers={'Authorization':'Bearer '+auth['token']},
+        json=dict(title='Example',description='',fields=[dict(id='n',kind='name',label='Name',required=True)])).raise_for_status()
+    public=forms+'/api/public/'+form.json()['id']
+    client.post(public,json=dict(version=client.get(public).json()['version'],answers={'n':'Sensitive'})).raise_for_status()
+    page.keyboard.press("Escape")
+    page.click('#bell')
+    page.locator('.personal article').nth(4).wait_for()
+    if os.getenv('INBOX_SCREENSHOT'):
+        page.set_viewport_size({"width":1280,"height":960})
+        page.locator("#close").blur()
+        page.locator('#detail').screenshot(path=os.environ['INBOX_SCREENSHOT'])
+    for source,selector in [('monitor','dialog[open]'),('flow','.run:focus'),('notify','#job-1:focus'),('forms','.reply:focus')]:
+        page.locator('.personal select').first.select_option(source)
+        with page.expect_popup() as popup:
+            page.locator('.personal article button').last.click()
+        tab=popup.value
+        tab.wait_for_selector(selector)
+        tab.close()
+    page.locator('.personal select').first.select_option('desk')
+    page.click('.personal summary')
+    page.uncheck('.personal details input[value=desk]')
+    page.click('.personal details button.primary')
+    page.wait_for_selector('.personal article',state='detached')
+    page.reload()
+    page.wait_for_selector('#workspace .bz-card')
+    page.click('#bell')
+    page.wait_for_selector('.personal details input[value=desk]',state='attached')
+    assert not page.is_checked('.personal details input[value=desk]')
+    assert not client.get(url+'/api/inbox',headers=owner).json()['muted']
+    page.keyboard.press('Escape')
     for app,storage in apps.items():
         grant = client.post(url+'/api/sso/'+app,headers=member).raise_for_status().json()
         def send(origin, ticket):
             return client.post(grant['url'],data={'ticket':ticket},headers={'Origin':origin}).status_code
         ticket = grant['ticket']
+        if app in feed['sources']:
+            assert client.get(urls[app]+'/api/hub/inbox',headers={'Authorization':'Bearer '+ticket}).status_code==403
         assert send('https://invalid.example',ticket)==403
         assert send(url,ticket+'z')==403
         assert send(url,ticket)==200,app

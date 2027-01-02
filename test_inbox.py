@@ -1,0 +1,57 @@
+import os
+import secrets
+import sqlite3
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import inbox
+import main
+
+
+class Inbox(unittest.TestCase):
+    def test_scoped_live_feed(self):
+        path=Path(self.enterContext(tempfile.TemporaryDirectory()))/'test.sqlite'
+        pw=secrets.token_hex(18)
+        origin='http://127.0.0.1:8140'
+        self.enterContext(patch.multiple(main,DB=path,PASSWORD=pw))
+        self.enterContext(patch.dict(os.environ,HUB_ORIGIN=origin,SSO_DESK_KEY='a'*64,SSO_FLOW_KEY='b'*64))
+        self.enterContext(patch.object(main,'refresh'))
+        client=self.enterContext(TestClient(main.app))
+
+        def login(name):
+            token=client.post('/api/login',json=dict(username=name,password=pw)).raise_for_status().json()['token']
+            return dict(Authorization='Bearer '+token,Origin=origin)
+
+        now=int(time.time())
+        owner=login('admin')
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute("INSERT INTO alerts(at,product,kind) VALUES(?,'desk','offline')",(now,))
+        self.assertEqual(client.get('/api/inbox',headers=owner).json()['events'][0]['kind'],'offline')
+        for username in ['alice','bob']:
+            client.post('/api/users',headers=owner,json=dict(username=username,password=pw,
+                grants={'desk':'operator','flow':'admin'})).raise_for_status()
+        a,b=login('alice'),login('bob')
+
+        async def sample(client,pid,user,url):
+            if pid=='flow':
+                raise TimeoutError
+            row=dict(id=1,kind='ticket',obj='42',at=now)
+            return [inbox.normalize(pid,'operator',row,now)]
+
+        self.enterContext(patch.object(inbox,'collect',sample))
+        def feed(headers):
+            result=client.get('/api/inbox',headers=headers).raise_for_status().json()
+            self.assertEqual(result['unavailable'],['flow'])
+            self.assertEqual(len(result['events']),1)
+            return result['events'][0]
+        body=dict(ids=[feed(a)['id']])
+        self.assertEqual(client.post('/api/inbox/read',headers={**a,'Origin':'null'},json=body).status_code,403)
+        client.post('/api/inbox/read',headers=a,json=body).raise_for_status()
+        self.assertTrue(feed(a)['seen'])
+        self.assertFalse(feed(b)['seen'])

@@ -1,6 +1,7 @@
 """Loopback-only Bazaltix status panel. No Docker or shell access."""
 import asyncio
 import accounts
+import inbox
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -268,6 +269,7 @@ async def lifespan(app):
     DB.parent.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DB)) as db,db:
         accounts.initialize(db)
+        inbox.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS current(id TEXT PRIMARY KEY,status TEXT,version TEXT,url TEXT);
         CREATE TABLE IF NOT EXISTS history(at INTEGER,id TEXT,status TEXT,version TEXT,url TEXT);
@@ -357,6 +359,9 @@ async def principal(request:Request):
         revision=entry[2] if entry[1]!="admin" else db.execute(
             "SELECT revision FROM members WHERE id='admin'").fetchone()[0]
         return accounts.identity(db,entry[1],revision)
+
+
+inbox.install(app,principal,lambda:DB,target,PRODUCTS)
 
 
 async def admin(user=Depends(principal)):

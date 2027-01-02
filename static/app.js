@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.18.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.19.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -188,6 +188,7 @@ async function load(force=false){
   try{
     if(!products)products=await (await fetch('/static/products.json')).json()
     profile=await api('me')
+    refreshInbox(force)
     $('who').hidden=false
     $('who').textContent=profile.username
     $('login').hidden=true
@@ -253,8 +254,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.18.0'){
-      body.append(el('p','Перезапустите агент версии 0.18.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.19.0'){
+      body.append(el('p','Перезапустите агент версии 0.19.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -375,7 +376,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.18.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.19.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }
@@ -464,6 +465,7 @@ function alertList(){
   if(events.some(e=>!e.seen))bar.append(button('Отметить все прочитанными',async()=>{
     await api('alerts/read/'+events[0].id,'POST')
     for(const event of events)event.seen=1
+    refreshInbox(true)
     render()
   },'push'))
   cards.append(bar)
