@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.20.0"
+VERSION = "0.21.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -380,7 +380,9 @@ async def logout(request:Request,user=Depends(principal)):
 def me(user=Depends(principal)):
     connected=[pid for pid in PORTS if accounts.key(pid) and target(pid)]
     options=list(PORTS) if user["id"]=="admin" else list(user["grants"])
-    return dict(username=user["username"],owner=user["id"]=="admin",version=VERSION,
+    return dict(widgets=inbox.layout(DB,user["id"]),
+                deskWidget=target("desk")+"/widget" if "desk" in user["grants"] and "desk" in connected else "",
+                username=user["username"],owner=user["id"]=="admin",version=VERSION,
                 apps=[dict(id=pid,account=user["grants"].get(pid,""),ready=pid in connected)
                       for pid in options],origin=accounts.origin())
 

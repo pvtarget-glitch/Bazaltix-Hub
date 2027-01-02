@@ -55,3 +55,22 @@ class Inbox(unittest.TestCase):
         client.post('/api/inbox/read',headers=a,json=body).raise_for_status()
         self.assertTrue(feed(a)['seen'])
         self.assertFalse(feed(b)['seen'])
+        route='/api/workspace/layout'
+        for widgets in ([],['apps','apps'],['admin']):
+            self.assertIn(client.post(route,headers=a,json=dict(widgets=widgets)).status_code,(400,422))
+        layout=dict(widgets=['tasks','apps'])
+        self.assertEqual(client.post(route,headers={**a,'Origin':'null'},json=layout).status_code,403)
+        client.post(route,headers=a,json=layout).raise_for_status()
+        self.assertEqual(client.get('/api/me',headers=a).json()['widgets'],layout['widgets'])
+        self.assertEqual(client.get('/api/me',headers=b).json()['widgets'],inbox.WIDGETS)
+        self.assertEqual(client.get('/api/workspace',headers=owner).json(),dict(items=[],unavailable=[]))
+
+    def test_workspace_metadata(self):
+        order=dict(obj='ba017639-81a2-42d2-8ab4-91cf44f28ef9',status='active',at=1000,start=1000,
+                   finish=4600,kind='schedule',title='Private')
+        row=inbox.work_item('crm',order)
+        self.assertEqual(row['start'],1000)
+        self.assertNotIn('title',row)
+        self.assertIsNone(inbox.work_item('crm',{**order,'status':'done'}))
+        self.assertIsNone(inbox.work_item('crm',{**order,'start':None}))
+        self.assertIsNone(inbox.work_item('desk',order))

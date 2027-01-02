@@ -108,6 +108,7 @@ def initialize():
             time.sleep(.15)
     a.fill("input[name=password]",env["ADMIN_PASSWORD"])
     a.click("#login button")
+    a.click("#mode")
     a.get_by_text("Агент подключён",exact=True).wait_for()
     def tab(text):
         a.locator("nav").get_by_text(text,exact=True).click()

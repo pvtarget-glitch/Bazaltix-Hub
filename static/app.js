@@ -42,7 +42,7 @@ $('theme').onclick=()=>theme(document.documentElement.dataset.theme!=='light')
 async function api(url,method='GET',body){
   const response=await fetch('/api/'+url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(response.status===401){
-    sessionStorage.removeItem('hub')
+    sessionStorage.removeItem('hubView');sessionStorage.removeItem('hub')
     if(token)location.reload()
     throw Error('Неверный логин или пароль')
   }
@@ -59,7 +59,7 @@ $('login').onsubmit=async e=>{
   sessionStorage.setItem('hub',token);form.reset();await load()
 }
 $('logout').onclick=async()=>{
-  try{await api('logout','POST')}finally{sessionStorage.removeItem('hub');location.reload()}
+  try{await api('logout','POST')}finally{sessionStorage.removeItem('hubView');sessionStorage.removeItem('hub');location.reload()}
 }
 $('close').onclick=()=>$('detail').close()
 function command(text){
@@ -173,7 +173,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.20.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.21.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -194,24 +194,19 @@ async function load(force=false){
     $('login').hidden=true
     $('logout').hidden=false
     $('version').textContent='v'+profile.version
-    if(!profile.owner){
-      $('workspace').hidden=false
-      $('dash').hidden=true
-      launcher($('workspace'))
-      return
-    }
-    $('workspace').hidden=true
+    home.show(force)
+    if(!profile.owner)return
     if(force)await api('refresh','POST')
     data=await api('dashboard')
     agent=data.agent
-    if(page==="map"||page==="links")refreshRoutes(force)
+    if($('workspace').hidden&&(page==='map'||page==='links'))refreshRoutes(force)
     const pending=sessionStorage.getItem('pairingJob')
     if(pending){
       const job=agent.jobs.find(j=>String(j.id)===pending)
       if(job&&$('dash').hidden)page='operations'
       if(agent.connected&&job?.state!=='running')sessionStorage.removeItem('pairingJob')
     }
-    $('login').hidden=true;$('dash').hidden=$('logout').hidden=false;render()
+    if($('workspace').hidden){$('dash').hidden=false;render()}
   }finally{busy=false;$('refresh').disabled=false}
 }
 $('wizard').onclick=openWizard
@@ -254,8 +249,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.20.0'){
-      body.append(el('p','Перезапустите агент версии 0.20.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.21.0'){
+      body.append(el('p','Перезапустите агент версии 0.21.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -376,7 +371,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.20.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.21.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

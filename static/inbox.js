@@ -17,7 +17,13 @@ const refreshInbox=(()=>{
   const levels=['Обычные','Важные','Критические']
   let state,last=0,serial=0,view,failed=false
   const allowed=e=>e.level>=state.minimum&&!state.muted.includes(e.pid)
+  refresh.preview=()=>({
+    rows:(state?.events||[]).filter(allowed).slice(0,5).map(e=>({...e,
+      title:e.obj&&e.pid==='notify'?'Ошибка доставки':labels[e.kind]||'Событие',open:()=>open(e)})),
+    unavailable:state?.unavailable,message:failed?'Лента недоступна':!state?'Загрузка…':''
+  })
   function count(){
+    home.recent()
     const n=state?.events.filter(e=>allowed(e)&&!e.seen).length||0
     badge.hidden=!n&&!failed
     badge.textContent=failed?'!':n>99?'99+':n
@@ -55,14 +61,14 @@ const refreshInbox=(()=>{
       ++serial
       for(const e of state?.events||[])if(ids.includes(e.id))e.seen=true
       for(const e of data?.alerts||[])if(ids.includes('h:'+e.id))e.seen=1
-      if(data&&page==='alerts')render()
-      count();view.update()
+      if(data&&page==='alerts'&&$('workspace').hidden)render()
+      count();view?.update()
     }catch(e){notice(e.message)}
   }
   function open(e){
     if(e.obj)launchApp(e.pid,'#'+(e.pid==='docs'?e.kind:fragments[e.pid])+'='+e.obj)
     else if(data)e.pid==='hub'?openStorage():details(find(e.pid))
-    mark([e])
+    if(e.obj||data)mark([e])
   }
   bell.onclick=()=>{
     const root=el('section','','personal'),bar=el('div','','row'),list=el('div')

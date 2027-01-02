@@ -14,16 +14,17 @@
 <script defer src="/static/wizard.js"></script>
 <script defer src="/static/map.js"></script>
 <script defer src="/static/inbox.js"></script>
+<script defer src="/static/workspace.js"></script>
 <script defer src="/static/app.js"></script>
 </head>
 <body>
 <header><div class="wrap row">
 <img src="/assets/logo.svg" width="34" height="34" alt=""><strong>Bazaltix Hub</strong><small id="version"></small>
-<small id="who" hidden></small><button id="theme" class="push">☀ Светлая</button><button id="bell" hidden aria-label="Центр уведомлений"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg><span id="badge" hidden></span></button><button id="logout" hidden>Выйти</button>
+<small id="who" hidden></small><button id="mode" hidden>Управление</button><button id="theme" class="push">☀ Светлая</button><button id="bell" hidden aria-label="Центр уведомлений"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg><span id="badge" hidden></span></button><button id="logout" hidden>Выйти</button>
 </div></header>
 <main class="wrap">
 <form class="bz-card" id="login" hidden>
-<h1>Управление приложениями</h1>
+<h1>Вход в Bazaltix Hub</h1>
 <label>Логин<input name="username" required value="admin" maxlength="40" autocomplete="username"></label>
 <label>Пароль<input type="password" name="password" required autocomplete="current-password"></label>
 <button class="primary">Войти в Hub</button></form>

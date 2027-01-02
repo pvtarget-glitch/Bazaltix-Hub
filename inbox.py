@@ -33,6 +33,10 @@ TECH = {"offline": 2, "disk_low": 2, "error": 2, "interrupted": 2, "missed": 1, 
 
 def initialize(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS workspaces(uid TEXT PRIMARY KEY, widgets TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS remove_workspace AFTER DELETE ON members BEGIN
+        DELETE FROM workspaces WHERE uid=OLD.id;
+    END;
     CREATE TABLE IF NOT EXISTS receipts(uid TEXT, event TEXT, at INTEGER, PRIMARY KEY(uid,event));
     CREATE TABLE IF NOT EXISTS preferences(uid TEXT PRIMARY KEY, muted TEXT, minimum INTEGER);
     CREATE TRIGGER IF NOT EXISTS remove_preferences AFTER DELETE ON members BEGIN
@@ -61,12 +65,47 @@ def normalize(pid, account, item, now):
     return dict(id=key,pid=pid,kind=kind,obj=obj,at=at,level=LEVELS[pid][kind])
 
 
-async def collect(client, pid, user, url):
+WIDGETS = ["quick","today","tasks","recent","apps"]
+
+
+class Layout(BaseModel):
+    widgets: list[str] = Field(min_length=1,max_length=len(WIDGETS))
+
+
+def layout(path,uid):
+    with closing(sqlite3.connect(path)) as db:
+        row=db.execute("SELECT widgets FROM workspaces WHERE uid=?",(uid,)).fetchone()
+        return json.loads(row[0]) if row else WIDGETS
+
+
+def work_item(pid,row):
+    if not isinstance(row,dict):
+        return
+    obj,status,at=row.get("obj"),row.get("status"),row.get("at")
+    if type(at)!=int or not 0<at<4102444800 or not isinstance(obj,str):
+        return
+    if pid=="desk":
+        priority=row.get("priority")
+        if (row.get("kind")=="task" and re.fullmatch(r"[1-9][0-9]{0,17}",obj)
+                and status in ("new","active","waiting") and priority in ("normal","high","urgent")):
+            return dict(pid=pid,kind="task",obj=obj,status=status,at=at,priority=priority)
+    if pid=="crm" and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",obj):
+        start,finish,kind=row.get("start"),row.get("finish"),row.get("kind")
+        if (status in ("new","active") and kind in ("task","schedule")
+                and (kind!="schedule" or start is not None)
+                and all(v is None or type(v)==int and 0<v<4102444800 for v in (start,finish))):
+            return dict(pid=pid,kind=kind,obj=obj,status=status,at=at,start=start,finish=finish,
+                        booking=row.get("booking") is True)
+
+
+async def collect(client, pid, user, url, scope="inbox"):
     account = user["grants"][pid]
     now = int(time.time())
-    claims = dict(iss=accounts.origin(),aud="bazaltix:inbox:"+pid,sub=user["id"],
+    claims = dict(iss=accounts.origin(),aud=f"bazaltix:{scope}:{pid}",sub=user["id"],
                   account=account,iat=now,exp=now+30,jti=secrets.token_hex(24))
     route = {"cms":"/admin?hub=inbox","crm":"/api/auth/hub/inbox"}.get(pid,"/api/hub/inbox")
+    if scope=="workspace":
+        route="/api/auth/hub/workspace" if pid=="crm" else "/api/hub/workspace"
     ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
     try:
         async with client.stream("GET",url+route,headers={
@@ -79,6 +118,10 @@ async def collect(client, pid, user, url):
                 if len(raw)>32768:
                     return None
         rows=json.loads(raw)["events"]
+        if scope=="workspace":
+            if isinstance(rows,list) and len(rows)<=60:
+                return [item for row in rows if (item:=work_item(pid,row))]
+            return None
         if isinstance(rows,list) and len(rows)<=30:
             return [event for row in rows if (event:=normalize(pid,account,row,now))]
     except (httpx.HTTPError,ValueError,TypeError,KeyError,RecursionError):
@@ -98,6 +141,28 @@ def install(app, principal, path, target, products):
     def writable(request:Request):
         if request.headers.get("origin")!=accounts.origin():
             raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+
+    @app.post("/api/workspace/layout",dependencies=[Depends(writable)])
+    def customize(body:Layout,user=Depends(principal)):
+        keys=set(body.widgets)
+        if len(keys)!=len(body.widgets) or not keys.issubset(WIDGETS):
+            raise HTTPException(400,"Проверьте список виджетов")
+        with closing(sqlite3.connect(path())) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            accounts.identity(db,user["id"],user["revision"])
+            db.execute("INSERT OR REPLACE INTO workspaces VALUES(?,?)",(user["id"],json.dumps(body.widgets)))
+        return {}
+
+    @app.get("/api/workspace")
+    async def workspace(request:Request,user=Depends(principal)):
+        sources=[p for p in ("crm","desk") if p in user["grants"] and accounts.key(p) and target(p)]
+        async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
+            results=await asyncio.gather(*(asyncio.wait_for(collect(client,p,user,target(p),"workspace"),3)
+                                           for p in sources),return_exceptions=True)
+        if await principal(request)!=user:
+            raise HTTPException(409,"Права изменились")
+        return dict(items=[item for rows in results if isinstance(rows,list) for item in rows],
+                    unavailable=[p for p,rows in zip(sources,results) if not isinstance(rows,list)])
 
     @app.get("/api/inbox")
     async def feed(request:Request,user=Depends(principal)):

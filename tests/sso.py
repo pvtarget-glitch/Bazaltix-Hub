@@ -75,6 +75,7 @@ with ExitStack() as stack:
     page.goto(url)
     page.fill('input[name=password]',password)
     page.click('#login button')
+    page.click('#mode')
     page.get_by_text('Пользователи',exact=True).click()
     response=client.post(urls['desk']+'/api/v1/tickets',json=dict(name='Example',subject='Private',text='Sensitive'))
     tid=response.raise_for_status().json()['id']
@@ -96,6 +97,31 @@ with ExitStack() as stack:
     page.click('#login button')
     page.wait_for_selector('#workspace .bz-card')
     assert page.locator('#workspace .bz-card').count()==len(apps)
+    assert not page.locator('#mode').is_visible()
+    page.locator('#workspace .lead button').first.click()
+    page.uncheck('.layout-options input[value=today]')
+    page.locator('.layout-options > div').nth(2).locator('button').first.click()
+    page.click('#detail button.primary')
+    page.wait_for_selector('#home-today',state='detached')
+    page.reload()
+    page.wait_for_selector('#home-apps')
+    assert not page.locator('#home-today').count()
+    assert page.locator('.home-grid section').nth(1).locator('h2').inner_text()=='Мои задачи'
+    with closing(sqlite3.connect(paths_tmp['desk']/'data/desk.sqlite')) as db,db:
+        db.execute("UPDATE tickets SET agent=2 WHERE id=?",(tid,))
+    page.locator('#workspace .lead button').last.click()
+    page.wait_for_selector('#home-tasks button')
+    with page.expect_popup() as popup:
+        page.click('#home-tasks button')
+    tab=popup.value
+    tab.wait_for_selector('#ticket')
+    assert tab.inner_text('#ticket').startswith('#'+str(tid))
+    tab.close()
+    with page.expect_popup() as popup:
+        page.click('#home-quick a')
+    tab=popup.value
+    tab.wait_for_selector('#submit')
+    tab.close()
     member = {'Authorization':'Bearer '+page.evaluate('sessionStorage.hub'),'Origin':url}
     assert client.get(url+'/api/users',headers=member).status_code==403
     assert client.post(url+'/api/sso/crm',headers=member).status_code==403
@@ -143,6 +169,11 @@ with ExitStack() as stack:
     page.keyboard.press("Escape")
     page.click('#bell')
     page.locator('.personal article').nth(7).wait_for()
+    if os.getenv('WORKSPACE_SCREENSHOT'):
+        page.keyboard.press('Escape')
+        page.screenshot(path=os.environ['WORKSPACE_SCREENSHOT'],full_page=True)
+        page.click('#bell')
+        page.locator('.personal article').nth(7).wait_for()
     if os.getenv('INBOX_SCREENSHOT'):
         page.set_viewport_size({"width":1280,"height":1150})
         page.locator("#close").blur()
