@@ -2,9 +2,19 @@
 
 # Bazaltix Hub
 
-**0.21.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
+**0.22.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE) · `#94A3B8`
 
 Локальная панель управления приложениями Bazaltix для Linux. Показывает версии и связи, сообщает о сбоях и нехватке места, проверяет обновления, создаёт и восстанавливает резервные копии. Можно выключить Hub и продолжить пользоваться каждым продуктом отдельно.
+
+## Поиск по приложениям
+
+Нажмите **Ctrl+K** (на Mac **⌘K**) или лупу в шапке. При необходимости выберите одно приложение, введите от 2 до 100 символов и нажмите Enter. По умолчанию запрос получат все доступные источники с настроенным единым входом. Для поиска по личным данным сначала выберите конкретный продукт.
+
+![Результаты поиска по тестовым данным](assets/search.png)
+
+Стрелки вверх и вниз перемещают фокус, Enter открывает объект в новой вкладке, Esc закрывает поиск. CRM возвращает до шести клиентов и шести заказов. Desk, Docs, Forms и CMS показывают до десяти результатов каждый. Если источник недоступен, остальные продолжают работать. Уточните запрос, если нужной записи нет в первой выдаче.
+
+Минимальные версии для поиска — CRM 1.1.0-beta.10, Desk 0.11.0, Docs 0.6.0, Forms 0.9.0 и CMS 2.14.5 (main). Для начала достаточно одного продукта. Настройте [единый вход](SSO.md) и назначьте соответствующий аккаунт. Отдельная база для поиска не нужна.
 
 ## Персональный рабочий стол
 
@@ -245,7 +255,7 @@ git pull --ff-only && ./setup.sh --service
 python3 service.py status
 ```
 
-Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.21.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
+Откройте [панель](http://127.0.0.1:8140), нажмите «Проверить сейчас». Проверьте версию **v0.22.0** в шапке и надпись **Агент подключён · v0.12.0 · Служба systemd**. Если изменили HUB_PORT, откройте свой адрес. Терминал можно закрыть.
 
 Служба `bazaltix-hub-agent.service` запускается при входе пользователя. Установка сохраняет файл в `~/.config/systemd/user` или в каталоге XDG_CONFIG_HOME и перезапускает агент. Автоматический запуск без входа пользователя не настраивается. Во время сна ноутбука задания не выполняются. При переносе проекта переустановите службу из нового каталога.
 
@@ -400,7 +410,7 @@ python main.py
 
 ## Flow → Desk
 
-Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.21.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
+Установите или обновите Flow до 0.5.0, Desk до 0.6.1 и Hub вместе с локальным агентом до 0.22.0. В каждом каталоге выполните `git pull --ff-only && ./setup.sh`, для Hub добавьте к запуску флаг `--service`.
 
 1. На карте нажмите **+ Соединить**, выберите Flow и Desk, затем **Подключение**. Стрелка показывает направление запроса. Flow читает новые обращения из Desk.
 2. Подтвердите перезапуск двух приложений. Агент сохранит прежние настройки и создаст отдельный FLOW_KEY. Уже заданные ключи не заменяются. Если связь настроена вручную, сразу выберите **Диагностика**.
@@ -419,7 +429,7 @@ python main.py
 
 The bell combines assigned apps with personal filters and read receipts. See [SSO](SSO.md) for setup.
 
-Hub 0.21.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
+Hub 0.22.0 can edit Notify 0.4.0 rules, disable sources, review delivery history and requeue failed messages. Disabling a source rejects new events and may pause CRM webhooks. Existing jobs keep their original destination and schedule.
 
 Use the [Notify wizard](#notify) with the matching local agent to select events and recipients for Monitor, Desk, Flow and pre-registered CRM webhooks. Recipient tests require confirmation and bypass quiet hours.
 
@@ -427,7 +437,7 @@ Install [Notify](https://github.com/pvtarget-glitch/Bazaltix-Notify) on port 817
 
 Pair Flow with Forms and CRM and optionally grant Desk ticket creation.
 
-Hub 0.21.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
+Hub 0.22.0 supports Flow 0.5.0 in the catalog, map, installation wizard, backups and optional single sign-on. Pair Flow with Desk 0.6.1 on the map. A Flow assignment grants full administrator access.
 
 Hub 0.12.1 pairs Monitor 0.2.0 with Desk 0.6.0 using the local agent. Choose an assignee in Desk settings and opt in per check in Monitor. Hub can then be stopped.
 
@@ -445,7 +455,7 @@ Version 0.9.0 added owner-only pairing under Пользователи → Еди
 
 Optional [single sign-on](SSO.md) uses existing local accounts. The Hub owner signs in as `admin` with the original password. Members can only launch assigned apps. Local sign-in remains available when Hub is offline.
 
-Bazaltix Hub 0.21.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
+Bazaltix Hub 0.22.0 is an optional Linux dashboard with a Russian interface. Run ./setup.sh with Docker Compose v2 and OpenSSL. Use the generated password at [localhost:8140](http://127.0.0.1:8140). Keep .env private. The container uses Linux host networking, binds to loopback and has no Docker socket. Set service URLs in .env. Health checks run every minute.
 
 For background operation stop any foreground agent after its job finishes. Run `git pull --ff-only && ./setup.sh --service` as the project owner. Check `python3 service.py status`. The user service starts at login. To remove it run `python3 service.py uninstall`. Removing the unit preserves job history, schedules and backups.
 

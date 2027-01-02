@@ -38,6 +38,26 @@ class Inbox(unittest.TestCase):
                 grants={'desk':'operator','flow':'admin'})).raise_for_status()
         a,b=login('alice'),login('bob')
 
+        async def lookup(client,pid,user,url,scope,query):
+            self.assertEqual((pid,scope,query),('desk','search','Имя'))
+            return inbox.search_items(pid,[dict(kind='ticket',obj='42',title='Test',url='drop')])
+
+        with patch.object(inbox,'collect',lookup):
+            url='/api/search'
+            query=dict(query=' Имя ')
+            self.assertEqual(client.post(url,headers={**a,'Origin':'null'},json=query).status_code,403)
+            self.assertEqual(client.post(url,headers=a,json=dict(**query,source='crm')).status_code,403)
+            self.assertEqual(client.post(url,headers=a,json=dict(query='  ')).status_code,400)
+            result=client.post(url,headers=a,json=query).raise_for_status().json()
+            self.assertEqual(result['results'],[dict(pid='desk',kind='ticket',obj='42',title='Test')])
+            self.assertIsNone(inbox.search_items('desk',[dict(kind='ticket',obj='4&x',title='X')]))
+            self.assertIsNone(inbox.search_items('desk',[dict(kind='order',obj='4',title='X')]))
+
+        with patch.object(inbox,'collect',side_effect=TimeoutError):
+            result=client.post(url,headers=a,json=query).raise_for_status().json()
+            self.assertEqual(result['unavailable'],['desk'])
+            self.assertEqual(result['results'],[])
+
         async def sample(client,pid,user,url):
             if pid=='flow':
                 raise TimeoutError

@@ -167,6 +167,22 @@ with ExitStack() as stack:
     expanded=client.get(url+'/api/inbox',headers=member).json()
     assert len(expanded['events'])==8 and 'Sensitive' not in str(expanded),expanded
     page.keyboard.press("Escape")
+    page.keyboard.press('Control+k')
+    page.fill('.finder input','Example')
+    page.press('.finder input','Enter')
+    page.locator('.matches button').nth(1).wait_for(timeout=6000)
+    assert 'Недоступны' not in page.inner_text('#detail'),page.inner_text('#detail')
+    assert 'Private' in page.inner_text('#detail')
+    page.select_option('.finder select','forms')
+    page.fill('.finder input','Sensitive')
+    page.press('.finder input','Enter')
+    page.locator('.matches button').first.wait_for(timeout=6000)
+    assert page.locator('.matches button').count()==1 and 'Sensitive' not in page.inner_text('#detail')
+    with page.expect_popup() as popup:
+        page.keyboard.press('Enter')
+    popup.value.wait_for_selector('.reply:focus',timeout=8000)
+    popup.value.close()
+    page.keyboard.press('Escape')
     page.click('#bell')
     page.locator('.personal article').nth(7).wait_for()
     if os.getenv('WORKSPACE_SCREENSHOT'):
@@ -196,6 +212,20 @@ with ExitStack() as stack:
     page.wait_for_selector('.personal details input[value=desk]',state='attached')
     assert not page.is_checked('.personal details input[value=desk]')
     assert not client.get(url+'/api/inbox',headers=owner).json()['muted']
+    page.keyboard.press('Escape')
+    with closing(sqlite3.connect(paths_tmp['docs']/'data/docs.sqlite')) as db,db:
+        db.executemany('''INSERT INTO archive(id,payload,number,title,customer,created,pdf,docx)
+            VALUES(?, '{}', ?, 'Invoice', ?, '2026-01-01', X'', X'')''',
+            [(i,str(i),'Соколов' if i==1 else 'Example') for i in range(1,33)])
+    page.click('#search')
+    page.select_option('.finder select','docs')
+    page.fill('.finder input','соколов')
+    page.click('.finder button')
+    with page.expect_popup() as popup:
+        page.locator('.matches button').first.click(timeout=6000)
+    popup.value.wait_for_selector('#records :focus',timeout=8000)
+    assert 'Соколов' in popup.value.inner_text('#records')
+    popup.value.close()
     page.keyboard.press('Escape')
     for app,storage in apps.items():
         grant = client.post(url+'/api/sso/'+app,headers=member).raise_for_status().json()

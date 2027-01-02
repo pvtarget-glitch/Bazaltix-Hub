@@ -98,7 +98,38 @@ def work_item(pid,row):
                         booking=row.get("booking") is True)
 
 
-async def collect(client, pid, user, url, scope="inbox"):
+UUID_PATTERN = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+SEARCH = {
+    "crm": (("client","order"),UUID_PATTERN),
+    "desk": (("ticket",),r"[1-9][0-9]{0,17}"),
+    "docs": (("document",),r"[1-9][0-9]{0,17}"),
+    "forms": (("reply",),r"[a-f0-9]{32}\."+UUID_PATTERN),
+    "cms": (("request",),r"[a-f0-9]{16}"),
+}
+
+
+class Search(BaseModel):
+    query: str = Field(min_length=2,max_length=100)
+    source: str = ""
+
+
+def search_items(pid,rows):
+    kinds,pattern=SEARCH[pid]
+    if not isinstance(rows,list) or len(rows)>12:
+        return None
+    results=[]
+    for row in rows:
+        if not isinstance(row,dict):
+            return None
+        kind,obj,title=(row.get(k) for k in ("kind","obj","title"))
+        if (kind not in kinds or not isinstance(obj,str) or not re.fullmatch(pattern,obj)
+                or not isinstance(title,str)):
+            return None
+        results.append(dict(pid=pid,kind=kind,obj=obj,title=" ".join(title.split())[:120]))
+    return results
+
+
+async def collect(client, pid, user, url, scope="inbox",query=None):
     account = user["grants"][pid]
     now = int(time.time())
     claims = dict(iss=accounts.origin(),aud=f"bazaltix:{scope}:{pid}",sub=user["id"],
@@ -106,9 +137,12 @@ async def collect(client, pid, user, url, scope="inbox"):
     route = {"cms":"/admin?hub=inbox","crm":"/api/auth/hub/inbox"}.get(pid,"/api/hub/inbox")
     if scope=="workspace":
         route="/api/auth/hub/workspace" if pid=="crm" else "/api/hub/workspace"
+    if scope=="search":
+        route={"crm":"/api/auth/hub/search","cms":"/admin?hub=search"}.get(pid,"/api/hub/search")
     ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
     try:
-        async with client.stream("GET",url+route,headers={
+        async with client.stream("POST" if scope=="search" else "GET",url+route,
+                json={"query":query} if scope=="search" else None,headers={
                 "Origin":accounts.origin(),"Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
             if response.status_code!=200:
                 return None
@@ -117,6 +151,8 @@ async def collect(client, pid, user, url, scope="inbox"):
                 raw.extend(chunk)
                 if len(raw)>32768:
                     return None
+        if scope=="search":
+            return search_items(pid,json.loads(raw)["results"])
         rows=json.loads(raw)["events"]
         if scope=="workspace":
             if isinstance(rows,list) and len(rows)<=60:
@@ -152,6 +188,24 @@ def install(app, principal, path, target, products):
             accounts.identity(db,user["id"],user["revision"])
             db.execute("INSERT OR REPLACE INTO workspaces VALUES(?,?)",(user["id"],json.dumps(body.widgets)))
         return {}
+
+    @app.post("/api/search",dependencies=[Depends(writable)])
+    async def search(body:Search,request:Request,user=Depends(principal)):
+        query=body.query.strip()
+        if len(query)<2 or any(ord(c)<32 for c in query):
+            raise HTTPException(400,"Введите от 2 до 100 символов")
+        sources=[p for p in SEARCH if p in user["grants"] and accounts.key(p) and target(p)]
+        if body.source:
+            if body.source not in sources:
+                raise HTTPException(403,"Источник недоступен")
+            sources=[body.source]
+        async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
+            results=await asyncio.gather(*(asyncio.wait_for(collect(client,p,user,target(p),"search",query),3)
+                                           for p in sources),return_exceptions=True)
+        if await principal(request)!=user:
+            raise HTTPException(409,"Права изменились")
+        return dict(sources=sources,results=[item for rows in results if isinstance(rows,list) for item in rows],
+                    unavailable=[p for p,rows in zip(sources,results) if not isinstance(rows,list)])
 
     @app.get("/api/workspace")
     async def workspace(request:Request,user=Depends(principal)):
