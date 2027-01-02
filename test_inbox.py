@@ -94,3 +94,46 @@ class Inbox(unittest.TestCase):
         self.assertIsNone(inbox.work_item('crm',{**order,'status':'done'}))
         self.assertIsNone(inbox.work_item('crm',{**order,'start':None}))
         self.assertIsNone(inbox.work_item('desk',order))
+
+
+class ClientCard(unittest.TestCase):
+    def test_scoped_card(self):
+        from fastapi import FastAPI, Request
+        from uuid import uuid4
+        uid,oid,org,foreign=[str(uuid4()) for _ in range(4)]
+        cms='1234567890abcdef'
+        grants=dict(crm='user@example.org',desk='agent',docs='admin',cms='owner')
+        user=dict(grants=grants,id='user')
+        async def principal(request:Request):
+            return user
+
+        async def collect(client,pid,actor,url,scope,query):
+            if pid=='crm':
+                self.assertEqual(query,{'client':uid,'offset':0})
+                return dict(client=dict(id=uid,name='Анна',notes='private'),org=org,more=False,
+                            orders=[dict(id=oid,title='Test',stage='active',at=100,cms=cms)])
+            if pid=='desk':
+                if query!={'orders':[oid]}:
+                    return None
+                return dict(more=False,results=[dict(kind='ticket',obj='42',title='Ticket',order=oid)])
+            if pid=='docs':
+                return dict(more=False,results=[dict(kind='document',obj='5',title='Other',order=foreign)])
+            if pid=='cms' and scope=='search' and query==cms:
+                return [dict(pid=pid,kind='request',obj=x,title='Site') for x in (cms,'a'*16)]
+            raise AssertionError(pid)
+
+        app=FastAPI()
+        inbox.install(app,principal,None,lambda p:'http://localhost',{})
+        self.enterContext(patch.object(inbox.accounts,'key',return_value='a'*64))
+        self.enterContext(patch.object(inbox,'collect',collect))
+        client=self.enterContext(TestClient(app))
+        headers={'Origin':inbox.accounts.origin()}
+        body={'client':uid}
+        self.assertEqual(client.post('/api/client',json=body).status_code,403)
+        result=client.post('/api/client',json=body,headers=headers).raise_for_status().json()
+        self.assertEqual(result['unavailable'],['docs'])
+        self.assertEqual([x['obj'] for x in result['orders'][0]['links']],['42',cms])
+        self.assertNotIn('private',str(result))
+        self.assertNotIn(org,str(result))
+        del grants['crm']
+        self.assertEqual(client.post('/api/client',json=body,headers=headers).status_code,403)

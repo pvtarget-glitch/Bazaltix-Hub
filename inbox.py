@@ -113,9 +113,9 @@ class Search(BaseModel):
     source: str = ""
 
 
-def search_items(pid,rows):
+def search_items(pid,rows,limit=12):
     kinds,pattern=SEARCH[pid]
-    if not isinstance(rows,list) or len(rows)>12:
+    if not isinstance(rows,list) or len(rows)>limit:
         return None
     results=[]
     for row in rows:
@@ -139,10 +139,12 @@ async def collect(client, pid, user, url, scope="inbox",query=None):
         route="/api/auth/hub/workspace" if pid=="crm" else "/api/hub/workspace"
     if scope=="search":
         route={"crm":"/api/auth/hub/search","cms":"/admin?hub=search"}.get(pid,"/api/hub/search")
+    if scope=="client":
+        route="/api/auth/hub/client" if pid=="crm" else "/api/hub/client"
     ticket = jwt.encode(claims,accounts.key(pid),algorithm="HS256")
     try:
-        async with client.stream("POST" if scope=="search" else "GET",url+route,
-                json={"query":query} if scope=="search" else None,headers={
+        async with client.stream("POST" if scope in ("search","client") else "GET",url+route,
+                json={"query":query} if scope=="search" else query,headers={
                 "Origin":accounts.origin(),"Authorization":"Bearer "+ticket,"Accept-Encoding":"identity"}) as response:
             if response.status_code!=200:
                 return None
@@ -151,6 +153,8 @@ async def collect(client, pid, user, url, scope="inbox",query=None):
                 raw.extend(chunk)
                 if len(raw)>32768:
                     return None
+        if scope=="client":
+            return json.loads(raw)
         if scope=="search":
             return search_items(pid,json.loads(raw)["results"])
         rows=json.loads(raw)["events"]
@@ -162,6 +166,63 @@ async def collect(client, pid, user, url, scope="inbox",query=None):
             return [event for row in rows if (event:=normalize(pid,account,row,now))]
     except (httpx.HTTPError,ValueError,TypeError,KeyError,RecursionError):
         return None
+
+
+class ClientPage(BaseModel):
+    client: str = Field(pattern="^"+UUID_PATTERN+"$")
+    offset: int = Field(default=0,ge=0,le=100000,multiple_of=10)
+
+
+def read_card(data,expected):
+    if not isinstance(data,dict) or not isinstance(data.get("client"),dict):
+        return None
+    org,orders,more=data.get("org"),data.get("orders"),data.get("more")
+    client=data["client"]
+    if (client.get("id")!=expected or not isinstance(client.get("name"),str)
+            or not isinstance(org,str) or not re.fullmatch(UUID_PATTERN,org)
+            or not isinstance(orders,list) or len(orders)>10 or type(more)!=bool):
+        return None
+    records={}
+    for row in orders:
+        if not isinstance(row,dict):
+            return None
+        oid,title,stage,at,cms=(row.get(k) for k in ("id","title","stage","at","cms"))
+        if (not isinstance(oid,str) or not re.fullmatch(UUID_PATTERN,oid) or oid in records
+                or not isinstance(title,str) or stage not in ("new","active","done","cancelled")
+                or type(at)!=int or not 0<at<4102444800
+                or cms is not None and (not isinstance(cms,str) or not re.fullmatch("[a-f0-9]{16}",cms))):
+            return None
+        records[oid]=dict(id=oid,title=title[:120],stage=stage,at=at,cms=cms,links=[])
+    return org,client["name"][:120],records,more
+
+
+async def related(client,pid,user,url,org,records):
+    if pid=="cms":
+        # Reuse the read-only request search and accept exact identifiers only.
+        links=[]
+        for oid,row in records.items():
+            if row["cms"]:
+                hits=await collect(client,pid,user,url,"search",row["cms"])
+                if hits is None:
+                    return None
+                links.extend((oid,h) for h in hits if h["obj"]==row["cms"])
+        return links,False
+    body={"orders":list(records)}
+    if pid=="docs":
+        body["org"]=org
+    data=await collect(client,pid,user,url,"client",body)
+    if not isinstance(data,dict) or type(data.get("more"))!=bool:
+        return None
+    items=search_items(pid,data.get("results"),20)
+    if items is None:
+        return None
+    links=[]
+    for item,row in zip(items,data["results"]):
+        oid=row.get("order")
+        if not isinstance(oid,str) or oid not in records:
+            return None
+        links.append((oid,item))
+    return links,data["more"]
 
 
 class Receipts(BaseModel):
@@ -188,6 +249,42 @@ def install(app, principal, path, target, products):
             accounts.identity(db,user["id"],user["revision"])
             db.execute("INSERT OR REPLACE INTO workspaces VALUES(?,?)",(user["id"],json.dumps(body.widgets)))
         return {}
+
+    @app.post("/api/client",dependencies=[Depends(writable)])
+    async def client_page(body:ClientPage,request:Request,user=Depends(principal)):
+        sources={p:target(p) for p in SEARCH if p in user["grants"] and accounts.key(p) and target(p)}
+        if "crm" not in sources:
+            raise HTTPException(403,"Нужен доступ к CRM")
+        async with httpx.AsyncClient(timeout=2,trust_env=False,follow_redirects=False) as client:
+            try:
+                raw=await asyncio.wait_for(collect(client,"crm",user,sources.pop("crm"),"client",
+                                                   {"client":body.client,"offset":body.offset}),3)
+            except asyncio.TimeoutError:
+                raw=None
+            card=read_card(raw,body.client)
+            if not card:
+                raise HTTPException(503,"Карточка недоступна. Проверьте доступ и версию CRM.")
+            org,name,records,more=card
+            if await principal(request)!=user:
+                raise HTTPException(409,"Права изменились")
+            results=await asyncio.gather(*(asyncio.wait_for(related(client,p,user,url,org,records),3)
+                                           for p,url in sources.items()),return_exceptions=True) if records else []
+        if await principal(request)!=user:
+            raise HTTPException(409,"Права изменились")
+        unavailable,limited=[],[]
+        for pid,result in zip(sources,results):
+            if not isinstance(result,tuple):
+                unavailable.append(pid)
+                continue
+            links,extra=result
+            if extra:
+                limited.append(pid)
+            for oid,item in links:
+                records[oid]["links"].append(item)
+        for row in records.values():
+            del row["cms"]
+        return dict(name=name,orders=list(records.values()),more=more,sources=list(sources),
+                    unavailable=unavailable,limited=limited)
 
     @app.post("/api/search",dependencies=[Depends(writable)])
     async def search(body:Search,request:Request,user=Depends(principal)):
