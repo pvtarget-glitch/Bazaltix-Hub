@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.29.0"
+VERSION = "0.30.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -712,6 +712,41 @@ async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(
         raise HTTPException(400,"Проверьте значения полей")
     await require_pairing_agent()
     return await agent_request("configure",product=pid,**data.model_dump())
+
+
+class TransferPlan(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    items:dict[str,list[str]]=Field(max_length=9)
+    links:list[str]=Field(max_length=24)
+    password:str=Field(min_length=12,max_length=128)
+    key:str=Field(pattern="^([a-f0-9]{32})?$")
+
+
+class TransferChunk(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    key:str=Field(pattern="^([a-f0-9]{32})?$")
+    offset:int=Field(ge=0,le=268435456)
+    data:str|None=Field(max_length=262144)
+
+
+@app.post("/api/agent/transfer/chunk")
+async def transfer_chunk(data:TransferChunk,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    return await agent_request("chunk",**data.model_dump())
+
+
+@app.post("/api/agent/transfer")
+async def transfer_plan(data:TransferPlan,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    if (bool(data.items)==bool(data.key) or any(
+        p not in PORTS or p=="cms" or len(pair) not in (0,2) or any(len(v)>64 for v in pair)
+        for p,pair in data.items.items()) or any(
+        pair not in PAIRS or not set(pair.split(":"))<=data.items.keys() for pair in data.links)):
+        raise HTTPException(400,"Проверьте набор и связи.")
+    await require_pairing_agent()
+    return await agent_request("transfer",**data.model_dump())
 
 
 class RecoveryPlan(BaseModel):

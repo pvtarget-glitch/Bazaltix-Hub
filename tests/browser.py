@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("recovery.py","fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("transfer.py","recovery.py","fleet.py","self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -422,6 +422,33 @@ def initialize():
     a.get_by_text("Данные восстановлены отдельно.",exact=False).wait_for()
     assert len(list((root/"bazaltix-backups").glob("recovery-forms-*/payload/data/forms.db")))==2
     assert secret in (forms/".env").read_text() and secret not in a.content()
+    # Force multiple RPC blocks in both directions.
+    docker=tools/"docker"
+    docker.write_text(docker.read_text().replace(" cp) python3", ' cp) head -c 420000 /dev/urandom > "$3/media.bin"; python3'))
+    tab("Перенос")
+    a.get_by_text("Новые копии",exact=True).click()
+    a.check("#body input[name=forms]")
+    phrase=secrets.token_hex(18)
+    for field in a.locator("#body input[type=password]").all():
+        field.fill(phrase)
+    a.get_by_text("Создать архив",exact=True).click()
+    with a.expect_download() as downloaded:
+        a.get_by_text("Скачать архив",exact=True).first.click()
+    target=root/"test.zip.gpg"
+    downloaded.value.save_as(target)
+    assert target.stat().st_size>420000 and secret.encode() not in target.read_bytes()
+    tab("Перенос")
+    a.get_by_text("Загрузить архив",exact=True).click()
+    a.locator("#body input[type=file]").set_input_files(target)
+    a.fill("#body input[type=password]",phrase)
+    a.check("#body input[type=checkbox]")
+    a.get_by_text("Проверить и импортировать",exact=True).click()
+    a.get_by_text("Установка и связи",exact=True).click()
+    assert a.locator("#body input[name=forms]").is_checked()
+    a.click("#close")
+    a.get_by_text("Открыть в восстановлении",exact=True).click()
+    panel.get_by_text("Выбор копий · 1",exact=False).wait_for()
+    assert phrase not in a.content() and secret not in a.content()
     # Exercise the owner UI and real agent with temporary Compose metadata.
     monitor=root/"Bazaltix-Monitor"
     git(root,"clone","-q",str(fixture),str(monitor))

@@ -15,7 +15,7 @@ function icon(id){
 }
 const stamp=t=>new Date(t*1000).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const labels={ok:'В сети',partial:'Частично',disabled:'Отключено',warning:'Проверить',offline:'Нет ответа'}
-const tabs={map:'Карта',catalog:'Приложения',fleet:'Обслуживание',links:'Интеграции',backups:'Копии',recovery:'Восстановление',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления',users:'Пользователи',settings:'Настройки'}
+const tabs={map:'Карта',catalog:'Приложения',fleet:'Обслуживание',links:'Интеграции',backups:'Копии',recovery:'Восстановление',transfer:'Перенос',schedule:'Расписание',resources:'Ресурсы',operations:'Операции',history:'Журнал',alerts:'Уведомления',users:'Пользователи',settings:'Настройки'}
 const pill=s=>el('span',labels[s],'pill '+s)
 let token=sessionStorage.getItem('hub'),page='map',products,data,timer,busy=false
 const name=id=>products[id][0]
@@ -151,6 +151,8 @@ function render(){
   }else if(page==='catalog'){
     welcome(cards)
     for(const s of [...items].sort((a,b)=>Number(online(b))-Number(online(a))))cards.append(card(s))
+  }else if(page==='transfer'){
+    showTransfer()
   }else if(page==='recovery'){
     showRecovery()
   }else if(page==='backups'&&agent.space){
@@ -178,7 +180,7 @@ function render(){
   }else if(page==='links'){
     showLinks()
   }else{
-    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.29.0 и проверьте доступ к ~/bazaltix-backups.'
+    $('info').textContent='Показаны сохранённые отчёты. Для управления копиями запустите агент 0.30.0 и проверьте доступ к ~/bazaltix-backups.'
     for(const s of items.filter(x=>x.id!=='cms')){
       const row=el('div','','row listrow bz-card'),r=data.reports[s.id]
       row.append(icon(s.id),el('strong',name(s.id)),el('small',r?.backup?stamp(r.backup):'Нет отчёта'),el('code',r?.name||''),button('Подробнее',()=>details(s),'push'))
@@ -219,9 +221,9 @@ $('wizard').onclick=openWizard
 $('refresh').onclick=()=>load(true)
 
 let agent={connected:false,jobs:[],projects:{}},sample=null,measuring=false
-const verbs={recovery:'Восстановление набора',fleet:'Обслуживание',health:'Проверка запуска',desktop:'Уведомления Linux',hubupdate:'Обновление',binding:'Ключ интеграции',settings:'Настройки',wizard:'Мастер установки',pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
+const verbs={transfer:'Перенос',recovery:'Восстановление набора',fleet:'Обслуживание',health:'Проверка запуска',desktop:'Уведомления Linux',hubupdate:'Обновление',binding:'Ключ интеграции',settings:'Настройки',wizard:'Мастер установки',pair:'Подключение входа',unpair:'Отключение входа',install:'Установить',check:'Проверить обновления',backup:'Создать копию',update:'Обновить',connect:'Подключить',trial:'Пробный запуск',verify:'Проверить копию',restore:'Восстановить отдельно',clean:'Очистить хранилище'}
 const outcomes={running:'Выполняется',done:'Готово',error:'Ошибка',missed:'Пропущено',interrupted:'Прервано'}
-const jobTitle=j=>j.action==='recovery'?(j.subject==='verify'?'Проверка набора':'Восстановление набора'):j.action==='fleet'?fleetTitle(j):j.action==='wizard'?verbs.wizard:verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
+const jobTitle=j=>j.action==='transfer'?(j.subject==='import'?'Импорт архива':'Экспорт архива'):j.action==='recovery'?(j.subject==='verify'?'Проверка набора':'Восстановление набора'):j.action==='fleet'?fleetTitle(j):j.action==='wizard'?verbs.wizard:verbs[j.action]+' · '+(['pair','unpair'].includes(j.action)?j.subject.split(',').map(name).join(', '):name(j.product))+(j.target?' → '+name(j.target):'')
 function agentBar(){
   const bar=$('agent'),last=agent.jobs[0]
   bar.replaceChildren(button(agent.connected?'Агент подключён':'Агент выключен',()=>{
@@ -255,8 +257,8 @@ function confirmJob(action,product,target=''){
     return
   }
   if(action==='update'){
-    if(agent.version!=='0.29.0'){
-      body.append(el('p','Перезапустите агент версии 0.29.0 для проверки миграций.','problem'))
+    if(agent.version!=='0.30.0'){
+      body.append(el('p','Перезапустите агент версии 0.30.0 для проверки миграций.','problem'))
       return
     }
     const report=data.reports[product]
@@ -343,7 +345,8 @@ function operationList(){
     row.append(icon(job.product),el('strong',jobTitle(job)),el('small',job.scheduled?'По расписанию · '+stamp(job.scheduled):'Вручную · '+stamp(job.started)),
       el('span',outcomes[job.state],'push pill '+({running:'partial',done:'ok'}[job.state]||'warning')))
     const trial=job.result?.trial
-    if(job.action==='recovery')recoveryProgress(row,job)
+    if(job.action==='transfer')transferProgress(row,job)
+    else if(job.action==='recovery')recoveryProgress(row,job)
     else if(job.action==='fleet')fleetProgress(row,job)
     else if(job.action==='hubupdate')hubResult(row,job)
     else if(job.action==='connect'&&job.target==='notify'&&job.state!=='running')row.append(el('p',routeResult(job)))
@@ -381,7 +384,7 @@ const tasks={backup:'Резервная копия',check:'Проверка об
 function scheduleList(){
   const cards=$('cards'),slots=agent.schedules
   if(!slots){
-    $('info').textContent=agent.connected?'Обновите агент до версии 0.29.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
+    $('info').textContent=agent.connected?'Обновите агент до версии 0.30.0 и перезапустите его.':'Чтобы работать с расписанием, запустите агент в каталоге Bazaltix-Hub.'
     cards.append(command('python3 service.py install'))
     return
   }

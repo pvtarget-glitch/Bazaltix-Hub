@@ -18,6 +18,9 @@ import compatibility
 import main
 import vault
 import recovery
+import transfer
+import subprocess
+import base64
 
 
 class StorageTest(unittest.TestCase):
@@ -162,6 +165,48 @@ class StorageTest(unittest.TestCase):
             self.assertFalse(recovery.run(rows,"restore",lambda _:None))
             self.assertEqual(run.call_count,1)
         self.assertEqual([s["state"] for s in rows],["error","skipped"])
+
+    def test_transfer_roundtrip(self):
+        items=self.selection()
+        crm=self.dump(977)
+        items["crm"]=[crm.name,vault.inspect(crm)[0]]
+        phrase="temporary-test-phrase"
+        bundle=transfer.export(items,["desk:forms"],phrase)
+        raw=transfer.file(bundle["key"],".out").read_bytes()
+        self.assertNotIn(b"hidden-value",raw)
+        self.assertNotIn(phrase.encode(),raw)
+        first=transfer.chunk("",0,base64.b64encode(raw[:150]))["key"]
+        transfer.chunk(first,150,base64.b64encode(raw[150:]))
+        with self.assertRaises(subprocess.CalledProcessError):
+            transfer.receive(first,phrase+"-wrong")
+        before=set(self.base.iterdir())
+        broken=transfer.chunk("",0,base64.b64encode(raw[:-10]))["key"]
+        with self.assertRaises((ValueError,subprocess.CalledProcessError)):
+            transfer.receive(broken,phrase)
+        self.assertEqual(before,set(self.base.iterdir()))
+        imported=transfer.receive(first,phrase)
+        self.assertEqual(imported["links"],["desk:forms"])
+        self.assertEqual(items.keys(),imported["copies"].keys())
+        for pid,copy in imported["copies"].items():
+            self.assertNotEqual(copy["name"],items[pid][0])
+            self.assertTrue((self.base/items[pid][0]).exists())
+            dest=self.base/copy["name"]
+            self.assertEqual(copy["revision"],vault.inspect(dest)[0])
+            if pid=="crm":
+                vault.check_dump(dest)
+            else:
+                agent.verify(pid,dest)
+        self.assertFalse(transfer.file(bundle["key"],".out").is_symlink())
+
+    def test_transfer_bounds(self):
+        with self.assertRaises(ValueError):
+            transfer.chunk("",transfer.LIMIT,"YQ==")
+        with self.assertRaises(ValueError):
+            transfer.chunk("../",0,None)
+        with self.assertRaises(ValueError):
+            transfer.export(self.selection(),["forms:analytics"],"temporary-test-phrase")
+        with self.assertRaises(ValueError):
+            transfer.export({"forms":["bad",""]},[],"temporary-test-phrase")
 
     def test_links_invalid_names_and_foreign_paths(self):
         path=self.make(1)

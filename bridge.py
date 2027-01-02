@@ -25,6 +25,8 @@ import bindings
 import self_update
 import fleet
 import recovery
+import transfer
+import zipfile
 import routes
 import diagnostics
 import automation
@@ -66,7 +68,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(recovery="Восстановление набора",fleet="Управление приложениями",hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(transfer="Перенос приложений",recovery="Восстановление набора",fleet="Управление приложениями",hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -161,6 +163,14 @@ def execute(job,secret):
     state="error"
     result={}
     try:
+        if job["action"]=="transfer":
+            with agent.operation_lock():
+                if job["subject"]=="export":
+                    result=transfer.export(secret["items"],secret["links"],secret["password"])
+                else:
+                    result=transfer.receive(secret["key"],secret["password"])
+            state="done"
+            return
         if job["action"]=="hubupdate":
             with agent.operation_lock():
                 code=self_update.apply(job["id"],secret)
@@ -247,7 +257,7 @@ def execute(job,secret):
                 pass
         if proc.returncode==0:
             state="done"
-    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,sp.SubprocessError,RecursionError):
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,sp.SubprocessError,RecursionError,zipfile.BadZipFile,RuntimeError,EOFError):
         pass
     finally:
         with LOCK:
@@ -368,6 +378,25 @@ def check_route(pair,delivery):
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
+    if msg.get("op")=="chunk" and set(msg)=={"op","key","offset","data"}:
+        with LOCK:
+            return transfer.chunk(msg["key"],msg["offset"],msg["data"])
+    if msg.get("op")=="transfer" and set(msg)=={"op","key","items","links","password"}:
+        if not shutil.which("gpg"):
+            return {"error":"На хосте агента нужен GnuPG (gpg)."}
+        if (not isinstance(msg["password"],str) or not 12<=len(msg["password"])<=128
+                or any(c in msg["password"] for c in "\n\r\0")):
+            raise ValueError()
+        if msg["key"]:
+            if msg["items"] or msg["links"]:
+                raise ValueError()
+            transfer.file(msg["key"],".in")
+        else:
+            if not msg["items"] or not set(msg["items"])<=set(agent.NAMES):
+                raise ValueError()
+            transfer.check_links(msg["items"],msg["links"])
+        with LOCK:
+            return launch("hub","transfer",secret=msg,subject="import" if msg["key"] else "export")
     if msg.get("op")=="recovery" and set(msg)=={"op","items","confirmation"}:
         with LOCK:
             try:
@@ -482,7 +511,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.29.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.30.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -556,8 +585,8 @@ class Handler(socketserver.BaseRequestHandler):
         try:
             with self.server.tls.wrap_socket(self.request,server_side=True) as conn:
                 with conn.makefile("rb") as stream:
-                    raw=stream.readline(2049)
-                if len(raw)>2048 or not raw.endswith(b"\n"):
+                    raw=stream.readline(270001)
+                if len(raw)>270000 or not raw.endswith(b"\n"):
                     return
                 msg=json.loads(raw)
                 if not isinstance(msg,dict):
@@ -566,6 +595,8 @@ class Handler(socketserver.BaseRequestHandler):
                 if not isinstance(token,str) or not secrets.compare_digest(token.encode(),self.server.token.encode()):
                     return
                 try:
+                    if msg.get("op") not in ("chunk","transfer") and len(raw)>2048:
+                        raise ValueError()
                     answer=dispatch(msg)
                 except (ValueError,TypeError):
                     answer={"error":"Недопустимый запрос к агенту"}

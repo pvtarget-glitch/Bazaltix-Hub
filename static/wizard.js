@@ -56,7 +56,7 @@ function wizardProgress(row,job){
   }
   row.append(box)
 }
-function openWizard(){
+function openWizard(bundle=null){
   const local={...agent.projects}
   if(!agent.connected||agent.version!==data.version){
     modal('Мастер установки',el('p','Нужен локальный агент версии '+data.version+'. Запустите в каталоге обновлённого Hub'),command('./setup.sh --service'))
@@ -74,6 +74,14 @@ function openWizard(){
   const follow=new Set(),desktop=new Set(agent.desktop?['linux']:[])
   const plan=()=>({install:selected().filter(id=>local[id]==='absent'),links:[...links],sso:[...sso],
     verify:selected(),follow:[...follow],desktop:desktop.has('linux')===!!agent.desktop?[]:[desktop.has('linux')?'enable':'disable']})
+  if(bundle?.copies){
+    for(const id of Object.keys(bundle.copies))if(local[id]&&local[id]!=='blocked')chosen.add(id)
+    for(const pair of bundle.links){
+      if(!pair.split(':').every(id=>chosen.has(id)))continue
+      if(wizardLinks.includes(pair))links.add(pair)
+      if(['flow:crm','portal:crm','desk:crm','forms:analytics','flow:notify','monitor:notify','desk:notify','crm:notify'].includes(pair))follow.add(pair)
+    }
+  }
   function suggest(){
     links.clear();follow.clear();sso.clear()
     for(const pair of [...wizardLinks,'crm:docs','flow:crm','portal:crm','desk:crm','forms:analytics']){
