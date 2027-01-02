@@ -22,6 +22,7 @@ import pairing
 import wizard
 import settings
 import bindings
+import self_update
 import routes
 import diagnostics
 import automation
@@ -35,6 +36,7 @@ LOCK=threading.Lock()
 JOBS=[]
 STORE=None
 WORKER=None
+RELOAD=threading.Event()
 BACKGROUND=os.environ.get("BZ_HUB_SERVICE")=="1"
 ACTIONS=("install","check","backup","update","connect")
 
@@ -62,7 +64,7 @@ def announce(job):
     if state=="missed":
         notify(job["product"],"Пропущено время резервного копирования")
     elif state in ("interrupted","error"):
-        label=dict(binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
+        label=dict(hubupdate="Обновление Hub",binding="Ключ интеграции",settings="Настройки приложения",wizard="Мастер установки",pair="Подключение входа",unpair="Отключение входа",check="Проверка обновлений",backup="Резервная копия",connect="Подключение",
                    trial="Пробный запуск",verify="Проверка копии",restore="Восстановление",clean="Очистка копий",
                    install="Установка",update="Обновление")[job["action"]]
         notify(job["product"],label+" · проверьте операцию в Hub")
@@ -157,6 +159,13 @@ def execute(job,secret):
     state="error"
     result={}
     try:
+        if job["action"]=="hubupdate":
+            with agent.operation_lock():
+                code=self_update.apply(job["id"],secret)
+            result={"upgrade":code}
+            if code=="verified":
+                state="done"
+            return
         if job["action"]=="connect" and job["target"]=="notify" and isinstance(secret,dict):
             try:
                 with agent.operation_lock():
@@ -193,7 +202,7 @@ def execute(job,secret):
                     job["result"]={"steps":[row.copy() for row in rows]}
                     STORE.finish(job)
             try:
-                if wizard.run(json.loads(job["subject"]),job["id"],progress):
+                if wizard.run(json.loads(job["subject"]),job["id"],progress,STORE):
                     state="done"
             finally:
                 result=job["result"]
@@ -236,13 +245,15 @@ def execute(job,secret):
         with LOCK:
             job.update(state=state,finished=int(time.time()),result=result)
             STORE.finish(job)
+            if job["action"]=="hubupdate" and state=="done":
+                RELOAD.set()
         announce(job)
 
 
 def launch(pid,action,target="",secret="",slot=None,now=None,subject=""):
     """Caller holds LOCK. All interactive and scheduled work uses this queue."""
     global WORKER
-    if JOBS and JOBS[0]["state"]=="running":
+    if RELOAD.is_set() or JOBS and JOBS[0]["state"]=="running":
         return {"error":"Дождитесь окончания предыдущей операции"}
     job=STORE.begin(pid,action,target,int(time.time()) if now is None else now,slot,subject)
     if not job:
@@ -349,6 +360,17 @@ def check_route(pair,delivery):
 def dispatch(msg):
     if not isinstance(msg,dict):
         raise ValueError()
+    if msg=={"op":"hubcheck"}:
+        try:
+            with agent.operation_lock():
+                return self_update.check()
+        except pairing.ERRORS+(SyntaxError,):
+            return {"error":"Проверьте доступ к GitHub, чистую ветку main и официальный HTTPS-адрес репозитория Hub."}
+    if msg.get("op")=="hubupdate" and set(msg)=={"op","approval"}:
+        if not re.fullmatch("[a-f0-9]{40}:[a-f0-9]{40}",msg["approval"]):
+            raise ValueError()
+        with LOCK:
+            return launch("hub","hubupdate",secret=msg["approval"],subject=msg["approval"][-40:][:10])
     if msg.get("op")=="notify":
         action=msg.get("action")
         try:
@@ -403,6 +425,8 @@ def dispatch(msg):
         rows=wizard.steps(plan)
         with LOCK:
             try:
+                if plan.get("desktop")==["enable"] and not shutil.which("notify-send"):
+                    return {"error":"Для уведомлений Linux нужен notify-send."}
                 wizard.preflight(plan,install_state)
             except (OSError,ValueError):
                 return {"error":"Проверьте папки приложений и резерв места. Обновите список перед запуском."}
@@ -430,7 +454,7 @@ def dispatch(msg):
         except (OSError,ValueError,sqlite3.Error):
             space=None
         with LOCK:
-            return dict(version="0.26.0",jobs=[j.copy() for j in JOBS],space=space,
+            return dict(version="0.27.0",jobs=[j.copy() for j in JOBS],space=space,
                         schedules=STORE.schedules(),zone=time.strftime("%Z (UTC%z)"),
                         background=BACKGROUND,desktop=STORE.desktop(),canNotify=bool(shutil.which("notify-send")),
                         projects={p:install_state(p) for p in agent.NAMES})
@@ -565,7 +589,7 @@ def serve():
             server.timeout=0.5
             next_tick=0
             try:
-                while not stopping.is_set():
+                while not stopping.is_set() and not RELOAD.is_set():
                     if time.monotonic()>=next_tick:
                         tick(int(time.time()))
                         next_tick=time.monotonic()+10
@@ -574,6 +598,8 @@ def serve():
                 config.unlink(missing_ok=True)
         if WORKER:
             WORKER.join()
+        if RELOAD.is_set() and not stopping.is_set():
+            os.execv(sys.executable,[sys.executable,"-u",str(ROOT/"bridge.py")])
 
 
 if __name__=="__main__":

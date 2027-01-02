@@ -62,3 +62,23 @@ class WizardTests(unittest.TestCase):
             wizard.apply(wizard.steps(self.plan)[2],1)
         self.assertEqual(call.call_args.args[0][-3:],["connect","docs","forms"])
         health.assert_called_once_with("docs")
+
+    def test_finish_checks_all_selected(self):
+        self.plan.update(verify=["forms","docs"],desktop=["disable"])
+        self.submit()
+        with patch.object(wizard,"apply",side_effect=["verified"]*4+["failed","verified"]):
+            bridge.execute(bridge.JOBS[0],"")
+        job=self.store.recent()[0]
+        self.assertEqual(job["state"],"error")
+        self.assertEqual([s["state"] for s in job["result"]["steps"]][-3:],["done","error","done"])
+        self.assertFalse(self.store.desktop())
+
+    def test_shared_key(self):
+        plan=dict(install=["flow","portal"],links=["flow:portal"],sso=[],verify=["flow","portal"])
+        step=wizard.steps(plan)[2]
+        with patch.object(wizard.bindings,"inspect",return_value=({"enabled":False,"errors":[],"revision":"abc"},)), \
+                patch.object(wizard.bindings,"apply",return_value="verified") as apply:
+            self.assertEqual(wizard.apply(step,5),"verified")
+            apply.assert_called_once_with(5,dict(route="flow:portal",change="enable",revision="abc",org=""))
+        with self.assertRaises(ValueError):
+            wizard.steps({**plan,"follow":["flow:notify"]})

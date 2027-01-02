@@ -28,7 +28,9 @@ def run(service, *args):
 def current(service, pid, raw):
     if pid=="crm":
         return run(service,"node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>r.json()).then(x=>console.log(x.version))")
-    port=(pair.get(raw,"FLOW_PORT") or "8160") if pid=="flow" else str(settings.PORTS[pid])
+    port=str(settings.PORTS[pid])
+    if pid in ("flow","monitor"):
+        port=pair.get(raw,pid.upper()+"_PORT") or port
     if not port.isdecimal() or not 1024<=int(port)<=65535:
         raise ValueError()
     return run(service,"python","-B","-c","import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:"+port+"/api/health',timeout=3))['version'])")

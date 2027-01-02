@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "0.26.0"
+VERSION = "0.27.0"
 ROOT = Path(__file__).parent
 DB = ROOT / "data/hub.sqlite"
 REPORTS = ROOT / "reports"
@@ -538,7 +538,7 @@ async def agent_request(op,**kwargs):
         try:
             writer.write(json.dumps(dict(op=op,token=session["token"],**kwargs)).encode()+b"\n")
             await writer.drain()
-            res=json.loads(await asyncio.wait_for(reader.readline(),27 if op in ("binding","metrics","logs","backups","diagnose","pairings","notify") else 3))
+            res=json.loads(await asyncio.wait_for(reader.readline(),40 if op=="hubcheck" else 27 if op in ("binding","metrics","logs","backups","diagnose","pairings","notify") else 3))
         finally:
             writer.close()
     except (OSError,ValueError,KeyError,TypeError,asyncio.TimeoutError):
@@ -711,10 +711,28 @@ async def save_settings(pid:str,data:SettingsChange,request:Request,key=Depends(
     return await agent_request("configure",product=pid,**data.model_dump())
 
 
+class HubUpgrade(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    approval:str=Field(default="",pattern="^([a-f0-9]{40}:[a-f0-9]{40})?$")
+
+
+@app.post("/api/agent/hub-update")
+async def hub_upgrade(data:HubUpgrade,request:Request,key=Depends(admin)):
+    if request.headers.get("origin")!=accounts.origin():
+        raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
+    await require_pairing_agent()
+    if not data.approval:
+        return await agent_request("hubcheck")
+    return await agent_request("hubupdate",approval=data.approval)
+
+
 class InstallPlan(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
     install:list[str]=Field(max_length=9)
-    links:list[str]=Field(max_length=5)
+    links:list[str]=Field(max_length=10)
+    verify:list[str]=Field(default_factory=list,max_length=9)
+    follow:list[str]=Field(default_factory=list,max_length=9)
+    desktop:list[str]=Field(default_factory=list,max_length=1)
     sso:list[str]=Field(max_length=9)
 
 
@@ -724,9 +742,13 @@ async def install_plan(data:InstallPlan,request:Request,key=Depends(admin)):
         raise HTTPException(403,"Откройте Hub по адресу "+accounts.origin())
     plan=data.model_dump()
     if (not any(plan.values()) or any(len(set(v))!=len(v) for v in plan.values())
-        or any(p not in PORTS or p=="cms" for p in data.install+data.sso)
+        or any(p not in PORTS or p=="cms" for p in data.install+data.sso+data.verify)
+        or any(v not in ("enable","disable") for v in data.desktop)
+        or any(link not in {"crm:docs","flow:crm","portal:crm","desk:crm","forms:analytics",
+            "flow:notify","desk:notify","monitor:notify","crm:notify"} or not set(link.split(":"))<=set(data.verify) for link in data.follow)
         or any(not target(p) for p in data.sso)
-        or any(link not in {"portal:desk","portal:docs","docs:forms","docs:crm","forms:crm"} for link in data.links)):
+        or any(link not in {"portal:desk","portal:docs","docs:forms","docs:crm","forms:crm",
+            "flow:forms","flow:portal","flow:notify","flow:desk","monitor:desk"} for link in data.links)):
         raise HTTPException(400,"Проверьте приложения и связи")
     await require_pairing_agent()
     return await agent_request("wizard",plan=plan)

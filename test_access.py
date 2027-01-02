@@ -49,6 +49,10 @@ class Access(unittest.TestCase):
         self.assertEqual(c.get("/api/agent/settings/desk",headers=member).status_code,403)
         self.assertEqual(c.put("/api/agent/settings/desk",headers=member,json=update).status_code,403)
         self.assertEqual(c.put("/api/agent/settings/desk",headers={**owner,"Origin":"null"},json=update).status_code,403)
+        endpoint="/api/agent/hub-update"
+        self.assertEqual(c.post(endpoint,headers=member,json={}).status_code,403)
+        self.assertEqual(c.post(endpoint,headers={**owner,"Origin":"null"},json={}).status_code,403)
+        self.assertEqual(c.post(endpoint,headers=owner,json={"approval":"other"}).status_code,422)
         plan=dict(install=["docs"],links=[],sso=[])
         self.assertEqual(c.post("/api/agent/wizard",headers=member,json=plan).status_code,403)
         self.assertEqual(c.post("/api/agent/wizard",headers={**owner,"Origin":"null"},json=plan).status_code,403)

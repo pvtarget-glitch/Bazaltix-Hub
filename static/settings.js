@@ -31,7 +31,9 @@ function settingsList(){
     cards.append(el('p','Запустите локальный агент версии '+data.version+' в каталоге обновлённого Hub.'),command('./setup.sh --service'))
     return
   }
-  cards.append(button('Ключи интеграций',()=>bindingPanel()))
+  const hub=el('section','','bz-card row listrow')
+  hub.append(icon('hub'),el('strong','Hub · '+data.version),button('Обновление Hub',checkHub,'push'))
+  cards.append(hub,button('Ключи интеграций',()=>bindingPanel()))
   for(const [id,state] of Object.entries(agent.projects)){
     const row=el('section','','bz-card row listrow'),text=el('div','','config-summary')
     const extra={crm:'Регистрация, шаблон Docs и часовой пояс',desk:'Срок ответа и виджет',docs:'Шаблоны CRM и часовой пояс'}
@@ -104,4 +106,35 @@ async function configureApp(id,pin=''){
       el('p','Агент сохранит копию .env и перезапустит приложение.'+(moved&&model.sync?' Hub также перезапустится. Войдите повторно.':'')),actions,message)
   }
   modal(heading,form)
+}
+
+async function checkHub(){
+  const panel=el('div','','scenario-panel')
+  modal('Обновление Hub',panel)
+  panel.append(el('p','Проверяем основную ветку на GitHub…'))
+  try{
+    const info=await api('agent/hub-update','POST',{})
+    if(!panel.isConnected)return
+    panel.replaceChildren(el('strong','Hub '+info.current+' → '+info.candidate),
+      el('small',info.head.slice(0,10)+' → '+info.tip.slice(0,10)))
+    if(info.head===info.tip){panel.append(el('p','Установлена последняя версия.'));return}
+    panel.append(link('Посмотреть изменения',repo('hub')+'/compare/'+info.head+'...'+info.tip))
+    if(info.manual){panel.append(el('p','Изменился способ развёртывания. Проверьте инструкцию перед ручным обновлением.'),link('Инструкция',repo('hub')));return}
+    const apply=button('Создать копию и обновить',async()=>{
+      apply.disabled=true
+      try{
+        const {job}=await api('agent/hub-update','POST',{approval:info.approval})
+        sessionStorage.setItem('pairingJob',String(job.id))
+        agent.jobs.unshift(job);$('detail').close();page='operations';render()
+      }catch(e){apply.disabled=false;panel.append(el('p',e.message,'problem'))}
+    },'primary')
+    panel.append(el('p','Агент проверит выбранный коммит, соберёт образ и сохранит базу и настройки Hub. Панель и агент перезапустятся. Потребуется повторный вход. Приложения продолжат работать.'),apply)
+  }catch(e){panel.replaceChildren(el('p',e.message,'problem'))}
+}
+function hubResult(row,job){
+  const messages={verified:'Обновление завершено. Обновите страницу.',changed:'Ветка изменилась. Проверьте обновления заново.',
+    restored:'Запуск не подтверждён. Возвращён прежний образ.',manual:'Проверьте развёртывание Hub и состояние контейнера.'}
+  row.append(el('p','Коммит '+job.subject+' · '+(job.state==='running'?'Идёт обновление. Дождитесь перезапуска Hub.':
+    messages[job.result?.upgrade]||'Обновление прервано. Проверьте Git, Docker и свободное место.')))
+  if(job.state==='done')row.append(button('Перезагрузить страницу',()=>location.reload()))
 }

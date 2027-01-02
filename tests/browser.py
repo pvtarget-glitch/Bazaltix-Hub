@@ -27,7 +27,7 @@ with ExitStack() as stack:
     root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
     hub=root/"hub"
     hub.mkdir()
-    for name in ("bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
+    for name in ("self_update.py","bindings.py","routes.py","settings.py","wizard.py","pairing.py","pair.py","diagnostics.py","bridge.py","agent.py","main.py","inbox.py","automation.py","accounts.py","vault.py","compatibility.py","rehearsal.py","probe_sqlite.py","probe.cjs"):
         shutil.copyfile(SOURCE/name,hub/name)
     for name in ("static","assets"):
         (hub/name).symlink_to(SOURCE/name)
@@ -415,7 +415,7 @@ print(json.dumps([{"com.docker.compose.project.working_dir":str(p),
  (p/".env").read_text().splitlines(),"healthy"]))
 PY
  ;;
- compose) echo "$@" >> "$HOME/commands" ;;
+ compose) echo "$@" >> "$HOME/commands"; case "$*" in *api/health*) echo 0.7.0 ;; esac ;;
  *) exit 99 ;;
 esac
 ''')
@@ -434,6 +434,11 @@ esac
     a.click("#wizard")
     def wizard_button(label):
         a.locator("#body").get_by_role("button",name=label,exact=True).click()
+    wizard_button("Заявки и уведомления")
+    wizard_button("Далее")
+    assert a.locator('#body input[name="flow:notify"]').is_checked()
+    assert a.locator('#body input[name="flow:portal"]').is_checked()
+    wizard_button("Назад")
     wizard_button("Малый бизнес")
     assert a.locator("#body input[name=crm]").is_checked()
     wizard_button("Своя сборка")
@@ -445,8 +450,9 @@ esac
     a.locator("#body input[name=monitor]").check()
     wizard_button("Далее")
     assert a.locator("#detail").evaluate("d=>d.scrollWidth<=d.clientWidth")
-    wizard_button("Установить")
-    a.locator(".plan-progress").first.get_by_text("Выполнено 2 из 2",exact=True).wait_for()
+    wizard_button("Далее")
+    wizard_button("Применить план")
+    a.locator(".plan-progress").first.get_by_text("Выполнено 4 из 4",exact=True).wait_for()
     assert "SSO_MONITOR_KEY=" in (hub/".env").read_text()
     assert (root/"Bazaltix-Docs"/".env").exists()
     assert "BAZALTIX_HUB_KEY" not in a.content()
